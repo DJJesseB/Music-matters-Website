@@ -45,6 +45,32 @@ The right music. The right moment.
 
 — Jesse B | Professional, fully insured DJ & MC services`
 });
+documents.push({
+  id:'school-bookings',
+  category:'SCHOOL DANCES',
+  title:'School Dance Booking FAQ',
+  subtitle:'Helpful answers for school organizers planning dances, homecoming, and prom.',
+  label:'School dance FAQ',
+  body:`## What’s included in a school dance booking?
+
+A standard school dance booking includes DJ and MC service, a custom song request and planning app, a premium DJ booth, a professional event sound system, and basic dance-floor lighting. Choose 2, 3, or 4 hours of coverage; optional upgrades are listed separately in the inquiry form.
+
+## How do you keep the music appropriate and involve students?
+
+School events use clean radio edits and remixes. Student requests are welcome and considered, though they are not guaranteed. DJ Jesse B reads the room and adjusts the music as the event unfolds. Share any additional school content rules in your inquiry.
+
+## How does pricing work?
+
+Standard school dance coverage is $400 for 2 hours, $600 for 3 hours, or $800 for 4 hours. Basic dance-floor lighting is included. À la carte upgrades show their prices in the inquiry form, and the event summary updates as you make selections. For events longer than 4 hours, request a custom quote.
+
+## What if the venue or event hours are not confirmed yet?
+
+You can mark the venue name, address, or event start and end times as unknown in the inquiry form and share the details you do know. A requested event date is required so availability can be reviewed.
+
+## How are prom inquiries handled?
+
+There is no preset prom package. Prom inquiries are quoted individually, à la carte, around 3- or 4-hour coverage and the options you select. A separate mocktail-hour setup is not automatically included; mention it in the prom details if you would like it considered in your custom quote.`
+});
 import {installQuestionForm} from './faq-question.js';
 const library=document.querySelector('.faq-library.faq-page');
 if(library){
