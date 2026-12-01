@@ -368,3 +368,34 @@ img[data-addon-photo]{cursor:zoom-in}img[data-addon-photo]:focus-visible{outline
 .school-invoice-options small {display:block;line-height:1.4;margin-top:4px;color:inherit}
 .school-invoice-ready {padding:14px 0}
 .school-invoice-dialog form {margin-top:14px}
+
+/* Keep the school add-ons aligned when they share a row. */
+[data-school-choices] .intake-addons > .grid {
+ grid-template-columns: minmax(0, 1fr);
+}
+@media (min-width: 761px) {
+ [data-school-choices] .intake-addons > .grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 20px;
+ }
+ [data-school-choices] .intake-addons > .grid > :not(:has(> .glow-addon-preview), [data-foam-sticks]) {
+  grid-column: 1 / -1;
+ }
+ [data-school-choices] .intake-addons > .grid > :is(:has(> .glow-addon-preview), [data-foam-sticks]) {
+  margin: 0;
+  padding: 22px 0;
+ }
+ [data-school-choices] .intake-addons .check-row:has(> .glow-addon-preview),
+ [data-school-choices] .intake-addons .foam-sticks-addon {
+  align-items: flex-start;
+  flex-wrap: nowrap;
+  gap: 16px;
+ }
+ [data-school-choices] .intake-addons .check-row:has(> .glow-addon-preview) > span {
+  min-width: 0;
+ }
+ [data-school-choices] .intake-addons .foam-sticks-content > .check-row {
+  align-items: flex-start;
+  margin: 0;
+ }
+}

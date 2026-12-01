@@ -47,7 +47,7 @@ if (!$isResetRequested && !empty($config['configured'])) {
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <title><?php echo htmlspecialchars($brandName); ?> · Live Event Desk</title>
-    <link rel="stylesheet" href="./style.css?v=221">
+    <link rel="stylesheet" href="./style.css?v=223">
     <link rel="stylesheet" href="./music-performance.css?v=4">
     <script>
         window.djDeskConfig = {
