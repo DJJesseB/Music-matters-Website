@@ -1,13 +1,13 @@
 import {mountPlannerMusic} from './music-ui.js?v=180';
 import {chooseEvent} from './event-picker.js?v=180';
-import {mountSchool} from './school-ui.js?v=180';
+import {mountSchool} from './school-ui.js?v=181';
 import {schoolFields} from './school-schema.js?v=180';
 import {depositPolicy,calculateDeposit} from './pricing.js?v=180';
-import {mountPackageSummary} from './package-ui.js?v=205';
+import {mountPackageSummary} from './package-ui.js?v=221';
 import {timeField,bindTimeFields,readTime} from './time-input.js?v=180';
-import {mountWedding} from './wedding-ui.js?v=192';
+import {mountWedding} from './wedding-ui.js?v=193';
 import {bindPlaybookButton} from './playbook.js?v=1';
-import {mountContracts} from './contracts-ui.js?v=229';
+import {mountContracts} from './contracts-ui.js?v=230';
 import {stripePaymentUrl} from './stripe-ui.js?v=182';
 import {mountSchoolInvoices,showSchoolInvoice} from './school-invoice-ui.js?v=234';
 

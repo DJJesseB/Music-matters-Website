@@ -61,7 +61,7 @@ export function quoteWeddingPackage(input,{admin=false}={}){
  for(const key of chargedLighting){const a=weddingAddons[key];items.push({...a,quantity:1,unitPrice:a.price,total:a.price});}
  for(const key of ['bubbles','haze'])if(clean[key]){const a=weddingAddons[key];items.push({...a,quantity:1,unitPrice:a.price,total:a.price,venueApproval:clean[key+'Approval']});}
  if(charge)items.push({name:chargeNote,quantity:1,unitPrice:charge,total:charge});
- if(selection.glow)items.push({name:'Ultra-Violet Glow Party',description:'8 ultraviolet lights',quantity:1,unitPrice:250,total:250});
+ if(selection.glow)items.push({name:'Ultra-Violet Glow Party',quantity:1,unitPrice:250,total:250});
  addFoamSticks(items,foamSticks);
  return {catalogVersion,selection:clean,package:{...base,features:[...base.features]},items,total:items.reduce((sum,item)=>sum+Math.round(item.total*100),0)/100,coverageHours:base.hours+clean.extraHalfHours/2,ceremonyCondition:base.ceremony?ceremonyCondition:adminCoverage?.ceremony?'Ceremony coverage added by DJ Jesse B.':'Ceremony coverage is not included in this package.',cocktailIncluded:base.cocktail||!!adminCoverage?.cocktail,soundCapacityNotice,soundReviewRequired:guestCount>200};
 }

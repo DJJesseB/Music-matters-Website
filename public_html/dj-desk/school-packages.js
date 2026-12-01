@@ -12,7 +12,7 @@ export const schoolAddons={
  uplighting:{name:'Wireless uplighting',price:250,description:'8 wireless uplights'},
  premium:{name:'Premium Lighting Package',price:750,description:'4 tube lights, 2 moving heads, 4 color wash lights, custom lighting design, and custom light-show programming'},
  bubbles:{name:'Smoke-filled bubble machine',price:250,description:'Subject to venue approval'},
- glow:{name:'Ultra-Violet Glow Party',price:250,description:'8 ultraviolet lights'},
+ glow:{name:'Ultra-Violet Glow Party',price:250},
  haze:{name:'Haze atmospheric effect',price:100,description:'Subject to venue approval'}
 };
 
