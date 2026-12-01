@@ -1,9 +1,9 @@
 export function weddingVenueFields() {
- return `<fieldset><legend>Venue and event hours</legend>
+ return `<fieldset class="inquiry-venue-details wedding-venue-details"><legend>Venue and event hours</legend>
   <label class="check-row"><input type="checkbox" data-venue-undecided> Venue not decided yet</label>
   <div class="grid">
    <label>Venue name<input name="venue" maxlength="250"></label>
-   <label>Venue street address, city and state<input name="address" maxlength="500"></label>
+   <label>Venue address<input name="address" maxlength="500" placeholder="Street address, city and state"></label>
    <div><label>Event start time<input name="startTime" type="time"></label>
     <label class="check-row"><input type="checkbox" data-unknown="startTime"> Event start time unknown</label></div>
    <div><label>Event end time<input name="endTime" type="time"></label>

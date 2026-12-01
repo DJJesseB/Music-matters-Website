@@ -420,6 +420,13 @@ img[data-addon-photo]{cursor:zoom-in}img[data-addon-photo]:focus-visible{outline
 }
 
 
+.wedding-venue-details > .check-row {margin:0 0 16px}
+.wedding-venue-details > .grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 24px}
+.wedding-venue-details .grid label {margin-bottom:0}
+.wedding-venue-details .grid .check-row {margin-top:8px}
+@media(max-width:600px) {
+ .wedding-venue-details > .grid {grid-template-columns:minmax(0,1fr)}
+}
 .wedding-request-review {margin:20px 0;padding:16px;border:1px solid #64734e;border-radius:10px}
 .wedding-request-review h3 {margin:0 0 10px}
 .wedding-request-review dl {margin:0}
