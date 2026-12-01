@@ -418,3 +418,16 @@ img[data-addon-photo]{cursor:zoom-in}img[data-addon-photo]:focus-visible{outline
  margin: 8px 0 0;
  color: var(--muted);
 }
+
+
+.wedding-request-review {margin:20px 0;padding:16px;border:1px solid #64734e;border-radius:10px}
+.wedding-request-review h3 {margin:0 0 10px}
+.wedding-request-review dl {margin:0}
+.wedding-request-review dl div {display:grid;grid-template-columns:minmax(7rem,1fr) minmax(0,2fr);gap:10px;padding:7px 0;border-bottom:1px solid #323b30}
+.wedding-request-review dt {font-weight:700}
+.wedding-request-review dd {margin:0;overflow-wrap:anywhere}
+.wedding-request-review .hint {margin-bottom:0}
+.wedding-field-error {color:#ffb4a9}
+.wedding-field-error:not([hidden]) {display:block;margin:4px 0 10px}
+#dateRequest [aria-invalid="true"] {border-color:#ffb4a9}
+.addon-photo-dialog [role="status"] {margin:14px 0 0}

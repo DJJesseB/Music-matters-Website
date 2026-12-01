@@ -38,7 +38,7 @@ export function formMessage(text,error=false,field){
 let installed=false;
 export function installFormValidation(){
  if(installed)return;installed=true;let pending;
- document.addEventListener('invalid',event=>{event.preventDefault();if(pending)return;pending=event.target;
+ document.addEventListener('invalid',event=>{if(event.target.form?.id==='dateRequest')return;event.preventDefault();if(pending)return;pending=event.target;
  queueMicrotask(()=>{const input=pending;pending=null;const label=input.closest('label');const directText=node=>[...node?.childNodes||[]].filter(child=>child.nodeType===3).map(child=>child.textContent).join(' ').trim();const name=input.getAttribute('aria-label')||label?.querySelector(':scope > span')?.textContent||directText(label)||input.name||'This field';formMessage(`${name}: ${input.validationMessage||'Please check this value.'}`,true,input);});
  },true);
  document.addEventListener('input',event=>{if(event.target.hasAttribute?.('data-validation-highlight')){event.target.removeAttribute('data-validation-highlight');event.target.removeAttribute('aria-invalid');}});
