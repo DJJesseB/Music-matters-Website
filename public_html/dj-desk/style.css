@@ -399,3 +399,22 @@ img[data-addon-photo]{cursor:zoom-in}img[data-addon-photo]:focus-visible{outline
   margin: 0;
  }
 }
+
+.inquiry-venue-details {
+ grid-column: 1 / -1;
+ min-inline-size: 0;
+ margin: 0 0 16px;
+ padding: clamp(12px, 3vw, 24px);
+ border: 1px solid #647451;
+ border-radius: 12px;
+}
+.inquiry-venue-details > legend {
+ padding-inline: 8px;
+}
+.inquiry-venue-details .check-row {
+ display: flex;
+ align-items: flex-start;
+ gap: 10px;
+ margin: 8px 0 0;
+ color: var(--muted);
+}

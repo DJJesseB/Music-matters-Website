@@ -6,7 +6,7 @@ export function inquiryFields(details = {}, showDate = false, esc = value => val
   ['endTime', 'Event end time', 'time']
  ];
  if (showDate) fields.unshift(['date', 'Event date', 'date']);
- return `<fieldset><legend>Venue and event hours</legend><div class="grid">${fields.map(([name,label,type]) =>
+ return `<fieldset class="inquiry-venue-details"><legend>Venue and event hours</legend><div class="grid">${fields.map(([name,label,type]) =>
   `<div><label>${label}<input name="${name}" type="${type}" value="${esc(details[name] || '')}" maxlength="${name==='address' ? 500 : 250}"></label><label class="check-row"><input type="checkbox" data-unknown="${name}"> ${label} unknown</label></div>`
  ).join('')}</div></fieldset>`;
 }
