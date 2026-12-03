@@ -16,7 +16,7 @@ import {mountSchoolInvoices} from './school-invoice-ui.js?v=235';
 import {mountEventPayments} from './event-payments-ui.js?v=3';
 import {setupUI} from './setup-ui.js?v=207';
 import {insuranceUI} from './insurance-ui.js?v=2';
-import {socialMediaUI} from './social-media-ui.js?v=1';
+import {socialMediaUI} from './social-media-ui.js?v=2';
 import {financeUI} from './finance-ui.js?v=1';
 const app=document.querySelector('#app'),notice=document.querySelector('#notice');
 let auth={user:null};
@@ -33,7 +33,7 @@ const apiBase=window.djDeskConfig?.apiBase||getScriptDir();
 async function api(path,method='GET',data,extraHeaders={}){const headers={...extraHeaders,...(data?{'Content-Type':'application/json'}:{}),...(auth.csrf?{'X-CSRF-Token':auth.csrf}:{}),...(window.djDeskConfig?.nonce?{'X-WP-Nonce':window.djDeskConfig.nonce}:{})};let r;try{r=await fetch(apiBase+path,{method,headers,credentials:'same-origin',cache:'no-store',body:data?JSON.stringify(data):undefined});}catch(e){throw new TypeError('Network request failed: '+e.message);}const text=await r.text();let j;try{j=text?JSON.parse(text):{};}catch(e){const clean=text.replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim();throw Error(clean.length>0&&clean.length<300?clean:`Server returned ${r.status} ${r.statusText||'empty response'}`);}if(!r.ok){if(r.status===401&&!path.startsWith('auth/')){music.stop();auth={user:null};dirty=false;shell();portal.login();}throw Object.assign(Error(j.error||`Request failed (${r.status})`),{field:j.field,status:r.status});}return j;}
 function head(k,title,description,action=''){return `<div class="eyebrow">${k}</div><div class="heading"><div><h1>${title}</h1><p>${description}</p></div>${action}</div>`;}
 const badge=e=>`<span class="badge ${e.status==='Inquiry'||e.status==='Tentative'?'purple':''}">${esc(e.status)}</span>`;
-const social=socialMediaUI({app,head,esc,message});
+const social=socialMediaUI({app,api,head,esc,message});
 const finances=financeUI({app,api,head,esc,money,message,getEvents:()=>events});
 function row(e){return `<div class="event"><div><span class="date">${date(e.date)}</span><h3><a href="#event/${e.id}">${esc(e.name)}</a></h3><small>${esc(e.venue||'Venue to be decided')} · ${esc(e.client.name)}</small></div><div class="dashboard-event-status">${badge(e)}<span class="badge ${e.contractStatus==='Signed'?'contract-signed':'purple'}">${e.contractStatus==='Signed'?'✓ Contract signed':e.contractStatus==='Sent'?'Contract awaiting signature':'Contract not sent'}</span></div></div>`;}
 function dashboard(){const pendingRequests=requests.filter(r=>['Pending','Ready for review'].includes(r.state)).length;const live=events.filter(active),up=live.filter(e=>e.date>=today()),attention=live.filter(e=>e.contractStatus!=='Signed'||e.plannerStatus!=='Ready'||(e.balanceDue&&e.balanceDue<today()&&balance(e)>0));
