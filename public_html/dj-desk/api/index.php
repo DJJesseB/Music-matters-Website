@@ -2790,13 +2790,7 @@ if ($path === 'admin/reset-desk' && $method === 'POST') {
 
     $wipeTables = !empty($input['wipe_data']);
     if ($wipeTables) {
-        DJ_Database::clear_sample_data();
-        try {
-            $users_table = DJ_Database::get_table_name('users');
-            $sessions_table = DJ_Database::get_table_name('sessions');
-            DJ_Database::pdo()->exec("DELETE FROM $sessions_table");
-            DJ_Database::pdo()->exec("DELETE FROM $users_table");
-        } catch (\Throwable $e) {}
+        DJ_Database::wipe_all_data();
     }
 
     $resetConfig = $config;

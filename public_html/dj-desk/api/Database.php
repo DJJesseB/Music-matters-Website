@@ -8,6 +8,7 @@ class DJ_Database {
     private static ?PDO $pdo = null;
     private static array $config = [];
     private static string $prefix = 'dj_';
+    private static bool $tracking_demo_data = false;
 
     public static function init(?array $config = null): ?PDO {
         if (self::$pdo !== null) {
@@ -213,7 +214,66 @@ class DJ_Database {
         $cols = array_keys($data);
         $placeholders = array_fill(0, count($cols), '?');
         $sql = "INSERT INTO $table (" . implode(', ', $cols) . ") VALUES (" . implode(', ', $placeholders) . ")";
-        return self::query($sql, array_values($data))->rowCount() > 0;
+        $inserted = self::query($sql, array_values($data))->rowCount() > 0;
+        if ($inserted && self::$tracking_demo_data) {
+            self::track_demo_record($table, $data);
+        }
+        return $inserted;
+    }
+
+    private static function ensure_demo_records_table(): void {
+        $registry = self::get_table_name('demo_records');
+        $driver = strtolower(self::$config['db']['driver'] ?? 'mysql');
+        $options = $driver === 'sqlite' ? '' : 'ENGINE=InnoDB DEFAULT CHARSET=utf8mb4';
+        self::pdo()->exec("CREATE TABLE IF NOT EXISTS $registry (
+            table_name varchar(64) NOT NULL,
+            key_name varchar(64) NOT NULL,
+            key_value varchar(128) NOT NULL,
+            PRIMARY KEY (table_name, key_name, key_value)
+        ) $options");
+    }
+
+    private static function demo_record_key_columns(): array {
+        return [
+            'clients' => 'id',
+            'events' => 'id',
+            'booking_requests' => 'id',
+            'booking_workflows' => 'event_id',
+            'music_request_settings' => 'event_id',
+            'music_requests' => 'id',
+            'contracts' => 'id',
+            'signatures' => 'contract_id',
+            'portal_plans' => 'event_id',
+            'followup_settings' => 'event_id',
+            'followup_drafts' => 'id',
+            'stripe_invoices' => 'id',
+            'stripe_receipts' => 'payment_id',
+            'invitations' => 'token',
+            'music_kiosks' => 'event_id',
+        ];
+    }
+
+    private static function track_demo_record(string $table, array $data): void {
+        $logicalName = null;
+        $keyValue = '';
+        foreach (self::demo_record_key_columns() as $name => $keyColumn) {
+            if ($table === self::get_table_name($name)) {
+                $logicalName = $name;
+                if (!array_key_exists($keyColumn, $data)) return;
+                $keyValue = (string)$data[$keyColumn];
+                break;
+            }
+        }
+        if ($logicalName === null || $keyValue === '') return;
+
+        $registry = self::get_table_name('demo_records');
+        $driver = strtolower(self::$config['db']['driver'] ?? 'mysql');
+        $verb = $driver === 'sqlite' ? 'INSERT OR IGNORE' : 'INSERT IGNORE';
+        self::query("$verb INTO $registry (table_name, key_name, key_value) VALUES (?, ?, ?)", [
+            $logicalName,
+            self::demo_record_key_columns()[$logicalName],
+            $keyValue
+        ]);
     }
 
     public static function update(string $table, array $data, array $where): int {
@@ -529,34 +589,111 @@ class DJ_Database {
                 disputed tinyint(1) NOT NULL DEFAULT 0,
                 created_at datetime NOT NULL,
                 PRIMARY KEY (payment_id)
-            ) $options;"
+            ) $options;",
+
         ];
 
         foreach ($tables as $sql) {
             self::pdo()->exec($sql);
         }
+        self::ensure_demo_records_table();
     }
 
     public static function clear_sample_data(): void {
-        $tables = [
-            'events', 'clients', 'booking_requests', 'booking_workflows',
-            'music_request_settings', 'music_requests', 'music_request_blocks', 'music_request_history',
-            'music_kiosks', 'music_kiosk_submissions',
-            'contracts', 'signatures', 'portal_plans', 'followup_settings', 'followup_drafts',
-            'stripe_invoices', 'stripe_receipts', 'invitations', 'memberships', 'contract_memberships'
-        ];
-        foreach ($tables as $t) {
-            try {
-                $tableName = self::get_table_name($t);
-                self::pdo()->exec("DELETE FROM $tableName");
-            } catch (\Throwable $e) {
-                // Table might not exist or already be empty
+        self::ensure_demo_records_table();
+        $registry = self::get_table_name('demo_records');
+        $records = self::get_results("SELECT table_name, key_name, key_value FROM $registry");
+        $keyColumns = self::demo_record_key_columns();
+        $demoEventIds = [];
+
+        foreach ($records as $record) {
+            if (($record['table_name'] ?? '') === 'events' && ($record['key_name'] ?? '') === 'id') {
+                $demoEventIds[] = (string)$record['key_value'];
             }
         }
+
+        // Remove dependent rows before their parent rows are deleted.
+        foreach ($demoEventIds as $eventId) {
+            try {
+                $requests = self::get_table_name('music_requests');
+                $history = self::get_table_name('music_request_history');
+                self::pdo()->prepare("DELETE FROM $history WHERE request_id IN (SELECT id FROM $requests WHERE event_id = ?)")->execute([$eventId]);
+            } catch (\Throwable $e) {}
+
+            try {
+                $contracts = self::get_table_name('contracts');
+                $signatures = self::get_table_name('signatures');
+                self::pdo()->prepare("DELETE FROM $signatures WHERE contract_id IN (SELECT id FROM $contracts WHERE event_id = ?)")->execute([$eventId]);
+            } catch (\Throwable $e) {}
+
+            try {
+                $invoices = self::get_table_name('stripe_invoices');
+                $receipts = self::get_table_name('stripe_receipts');
+                self::pdo()->prepare("DELETE FROM $receipts WHERE invoice_id IN (SELECT id FROM $invoices WHERE event_id = ?)")->execute([$eventId]);
+            } catch (\Throwable $e) {}
+
+            $relatedByEvent = [
+                'booking_requests', 'booking_workflows', 'music_request_settings',
+                'music_requests', 'music_request_blocks', 'music_request_options', 'music_request_votes', 'music_kiosks',
+                'music_kiosk_submissions', 'contracts', 'portal_plans',
+                'followup_settings', 'followup_drafts', 'stripe_invoices',
+                'invitations', 'memberships', 'contract_memberships'
+            ];
+            foreach ($relatedByEvent as $table) {
+                try {
+                    $tableName = self::get_table_name($table);
+                    self::pdo()->prepare("DELETE FROM $tableName WHERE event_id = ?")->execute([$eventId]);
+                } catch (\Throwable $e) {
+                    // Optional feature table or table without event_id.
+                }
+            }
+        }
+
+        foreach ($records as $record) {
+            $table = (string)($record['table_name'] ?? '');
+            $key = (string)($record['key_name'] ?? '');
+            if (!isset($keyColumns[$table]) || $keyColumns[$table] !== $key) continue;
+            try {
+                $tableName = self::get_table_name($table);
+                if ($table === 'clients') {
+                    $events = self::get_table_name('events');
+                    self::pdo()->prepare("DELETE FROM $tableName WHERE $key = ? AND NOT EXISTS (SELECT 1 FROM $events WHERE client_id = ?)")->execute([
+                        (string)$record['key_value'],
+                        (string)$record['key_value']
+                    ]);
+                } else {
+                    self::pdo()->prepare("DELETE FROM $tableName WHERE $key = ?")->execute([(string)$record['key_value']]);
+                }
+            } catch (\Throwable $e) {
+                // Ignore stale records whose table has not been installed.
+            }
+        }
+
+        self::pdo()->exec("DELETE FROM $registry");
         self::delete_meta('seeded');
     }
 
+    public static function wipe_all_data(): void {
+        $tables = [
+            'events', 'clients', 'booking_requests', 'booking_workflows',
+            'music_request_settings', 'music_requests', 'music_request_blocks', 'music_request_options', 'music_request_votes', 'music_request_history',
+            'music_kiosks', 'music_kiosk_submissions',
+            'contracts', 'signatures', 'portal_plans', 'followup_settings', 'followup_drafts',
+            'stripe_invoices', 'stripe_receipts', 'invitations', 'memberships', 'contract_memberships',
+            'finance_items', 'users', 'sessions', 'metadata', 'demo_records'
+        ];
+        foreach ($tables as $table) {
+            try {
+                $tableName = self::get_table_name($table);
+                self::pdo()->exec("DELETE FROM $tableName");
+            } catch (\Throwable $e) {
+                // Table might not exist yet.
+            }
+        }
+    }
+
     public static function seed_initial_data(bool $force = false): void {
+        self::ensure_demo_records_table();
         $events_table = self::get_table_name('events');
         $count = (int)self::get_var("SELECT COUNT(*) FROM $events_table");
         if (!$force && $count > 0) {
@@ -583,6 +720,7 @@ class DJ_Database {
             ]);
         }
 
+        self::$tracking_demo_data = true;
         $clients_table = self::get_table_name('clients');
         $requests_table = self::get_table_name('booking_requests');
         $music_settings = self::get_table_name('music_request_settings');
@@ -1214,6 +1352,7 @@ class DJ_Database {
             'created_at' => gmdate('Y-m-d H:i:s', strtotime('-1 day'))
         ]);
 
+        self::$tracking_demo_data = false;
         self::set_meta('seeded', '1');
     }
 

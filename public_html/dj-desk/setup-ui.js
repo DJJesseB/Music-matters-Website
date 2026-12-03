@@ -521,7 +521,7 @@ export function setupUI({ api, app, head, esc, message, onComplete }) {
       <section class="card" data-settings-panel="demo" hidden>
         <fieldset>
           <legend>Demo Data & Sample Events Management</legend>
-          <p>Easily restore sample bookings, song requests, and client accounts for evaluation, or wipe all sample data cleanly for production.</p>
+          <p>Refresh or remove records created by the built-in demo seeder. These controls target tracked demo records and preserve other bookings and client data. Older records created before demo tracking may remain; use the full reset below to clear all database records.</p>
           <div class="demo-management">
             <button type="button" id="btnRestoreDemo" class="button secondary">Restore Sample Events & Requests</button>
             <button type="button" id="btnClearDemo" class="button secondary" style="border-color:#ff7d8a;color:#ffb6bd;">Clear All Sample Data</button>
@@ -529,13 +529,13 @@ export function setupUI({ api, app, head, esc, message, onComplete }) {
           <div id="demoNotice" class="test-result" hidden></div>
 
           <div style="margin-top: 28px; padding-top: 24px; border-top: 1px solid #48513f;">
-            <strong style="color:var(--lime); font-size: 13px; text-transform: uppercase; letter-spacing: 0.05em; display:block; margin-bottom: 8px;">Production Reset & Rerun Setup Wizard</strong>
+            <strong style="color:var(--lime); font-size: 13px; text-transform: uppercase; letter-spacing: 0.05em; display:block; margin-bottom: 8px;">Setup Reset & Data Wipe</strong>
             <p style="font-size: 13px; color: #cbd5e1; line-height: 1.5; margin-bottom: 16px;">
-              Ready to launch in production or re-configure credentials? You can reset DJ-Desk back to initial setup mode to enter fresh production database credentials, brand settings, and your primary administrator account.
+              Return DJ Desk to initial setup mode while keeping or erasing database records. Both options clear the database name, username, and password; saved brand, email, and Stripe settings remain.
             </p>
             <div style="display:flex; gap:12px; align-items:center; flex-wrap:wrap;">
-              <button type="button" id="btnResetDesk" class="button secondary" style="border-color:#ff7d8a; color:#ffb6bd;">Reset Configuration (Keep Tables)</button>
-              <button type="button" id="btnResetDeskWipe" class="button secondary" style="border-color:#ff4d4d; background:rgba(255,77,77,0.1); color:#ff6b6b;">⚠️ Factory Reset & Wipe Test Data</button>
+              <button type="button" id="btnResetDesk" class="button secondary" style="border-color:#ff7d8a; color:#ffb6bd;">Re-run Setup Wizard (Keep Data)</button>
+              <button type="button" id="btnResetDeskWipe" class="button secondary" style="border-color:#ff4d4d; background:rgba(255,77,77,0.1); color:#ff6b6b;">⚠️ Erase All Desk Data & Reset Setup</button>
             </div>
             <div id="resetDeskNotice" class="test-result" hidden style="margin-top: 14px;"></div>
           </div>
@@ -781,7 +781,7 @@ export function setupUI({ api, app, head, esc, message, onComplete }) {
     // Demo data controls
     const demoNotice = document.querySelector('#demoNotice');
     document.querySelector('#btnRestoreDemo').onclick = async () => {
-      if (!confirm('Restore sample events and song requests? Existing events will be preserved or refreshed.')) return;
+      if (!confirm('Refresh the built-in demo bookings and song requests? Existing demo records will be replaced. All other bookings and client data will be preserved.')) return;
       demoNotice.hidden = false;
       demoNotice.className = 'test-result testing';
       demoNotice.textContent = 'Restoring demo data...';
@@ -796,7 +796,7 @@ export function setupUI({ api, app, head, esc, message, onComplete }) {
     };
 
     document.querySelector('#btnClearDemo').onclick = async () => {
-      if (!confirm('Are you sure you want to clear all sample events and requests? This action cannot be undone.')) return;
+      if (!confirm('Remove only the records created by the built-in demo seeder? Other bookings and client data will be preserved. This action cannot be undone.')) return;
       demoNotice.hidden = false;
       demoNotice.className = 'test-result testing';
       demoNotice.textContent = 'Clearing sample data...';
@@ -817,8 +817,8 @@ export function setupUI({ api, app, head, esc, message, onComplete }) {
 
     const handleDeskReset = async (wipeData = false) => {
       const promptMsg = wipeData
-        ? 'Are you sure you want to FACTORY RESET DJ-Desk?\n\nThis will permanently delete all test events, bookings, song requests, and contracts, and reset configuration so you can run the Setup Wizard from scratch.'
-        : 'Are you sure you want to reset the configuration?\n\nThis will return the system to initial setup mode so you can re-enter database and admin credentials. Existing database tables will be preserved.';
+        ? 'Erase all DJ Desk data and reset setup?\n\nThis permanently deletes all bookings, inquiries, clients, song requests, contracts, payment and finance records, administrator accounts, and sessions. Database tables remain. The setup wizard will reopen. Your brand, email, and Stripe settings remain saved; the database name, username, and password are cleared.'
+        : 'Re-run the setup wizard?\n\nAll database records and tables will be preserved. DJ Desk will return to initial setup mode and clear the database name, username, and password so you can enter them again. Existing brand, email, Stripe, and administrator settings will remain saved.';
       if (!confirm(promptMsg)) return;
 
       if (resetDeskNotice) {
