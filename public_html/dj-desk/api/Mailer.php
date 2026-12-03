@@ -367,6 +367,40 @@ class DJ_Mailer {
     }
 
     /**
+     * Send a message submitted from an authenticated client event portal
+     */
+    public static function sendPortalMessage(string $toEmail, string $senderEmail, string $eventName, string $eventDate, string $message): array {
+        $clean = static fn(string $value): string => htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        $eventName = trim(preg_replace('/[\\r\\n]+/', ' ', $eventName));
+        $safeMessage = nl2br($clean($message));
+        $body = '
+            <h2 style="margin:0 0 16px;color:#ffffff;font-size:22px;">New Event Portal Message</h2>
+            <p style="font-size:15px;line-height:1.6;color:#cbd5e1;">A client sent you a message from their private event portal.</p>
+            <div style="background:#121812;border:1px solid #33422f;border-radius:8px;padding:16px 20px;margin-bottom:20px;color:#e2e8f0;">
+                <p><strong style="color:#b6ff35;">Event:</strong> ' . $clean($eventName) . '</p>
+                <p><strong style="color:#b6ff35;">Date:</strong> ' . $clean($eventDate ?: 'Not set') . '</p>
+                <p><strong style="color:#b6ff35;">Client account:</strong> <a href="mailto:' . $clean($senderEmail) . '" style="color:#b6ff35;">' . $clean($senderEmail) . '</a></p>
+            </div>
+            <div style="background:#182017;border-left:3px solid #b6ff35;padding:16px 20px;border-radius:0 8px 8px 0;color:#e2e8f0;line-height:1.6;">
+                <strong style="color:#ffffff;display:block;margin-bottom:8px;">Message</strong>' . $safeMessage . '
+            </div>
+            <p style="font-size:13px;color:#94a3b8;">Reply to this email to respond to the client.</p>
+        ';
+        $html = self::wrapBrandedTemplate(
+            'New Event Portal Message',
+            $body,
+            'Open DJ Desk',
+            self::portalBase()
+        );
+        $plain = "New Event Portal Message\nEvent: {$eventName}\nDate: " . ($eventDate ?: 'Not set') . "\nClient account: {$senderEmail}\n\n{$message}";
+        return self::send($toEmail, "Event Portal Message - {$eventName}", $html, [
+            'text' => $plain,
+            'reply_to' => $senderEmail,
+            'customer_message' => true
+        ]);
+    }
+
+    /**
      * Send admin password reset notification
      */
     public static function sendAdminPasswordReset(string $toEmail, string $temporaryPassword, ?string $loginUrl = null): array {
