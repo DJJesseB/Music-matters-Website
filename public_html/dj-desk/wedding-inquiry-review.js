@@ -15,7 +15,7 @@ export function weddingVenueFields() {
 export const weddingReview = `<section class="wedding-request-review" aria-labelledby="wedding-request-review-title">
  <h3 id="wedding-request-review-title">Review your request</h3>
  <dl data-wedding-review></dl>
- <p class="hint">Sending this request does not reserve your date. DJ Jesse B will review availability and follow up about the contract and non-refundable retainer. Planning access follows the signed contract.</p>
+ <p class="hint">Sending this request does not reserve your date. DJ Jesse B will review availability and follow up about the contract and non-refundable retainer. Planning access opens after the contract is signed and the retainer is paid.</p>
 </section>`;
 
 const requiredMessages = {
