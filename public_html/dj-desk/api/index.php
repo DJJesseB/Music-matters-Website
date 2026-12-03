@@ -52,6 +52,7 @@ require_once __DIR__ . '/GoogleCalendar.php';
 // Initialize transactional email service
 $mailConfig = $config['email'] ?? [];
 $mailConfig['admin_email'] = $config['admin']['email'] ?? 'djgourmet@me.com';
+$mailConfig['staging_test_inbox'] = $config['admin']['email'] ?? '';
 $mailConfig['from_name'] = $mailConfig['from_name'] ?? ($config['brand']['name'] ?? 'DJ Jesse B');
 DJ_Mailer::init($mailConfig);
 
@@ -550,6 +551,53 @@ if ($path === 'admin/settings' && $method === 'PUT') {
     }
 
     json_response(['ok' => true, 'message' => 'Settings saved successfully.']);
+}
+
+if ($path === 'admin/email/compose' && $method === 'POST') {
+    require_db();
+    $session = require_admin();
+    if (empty($session['csrf']) || !hash_equals($session['csrf'], (string)($_SERVER['HTTP_X_CSRF_TOKEN'] ?? ''))) {
+        json_error('Session validation failed. Refresh and try again.', 403);
+    }
+    $to = $input['to'] ?? null;
+    $subject = $input['subject'] ?? null;
+    $body = $input['body'] ?? null;
+    $requestId = $input['requestId'] ?? null;
+    if (!is_string($to) || !filter_var($to, FILTER_VALIDATE_EMAIL)) {
+        json_error('Enter a valid recipient address.', 422);
+    }
+    if (!is_string($subject) || trim($subject) === '' || strlen($subject) > 1200 || preg_match('/[\r\n]/', $subject)
+        || !is_string($body) || trim($body) === '' || strlen($body) > 32000
+        || !is_string($requestId) || !preg_match('/\A[a-f0-9-]{36}\z/', $requestId)) {
+        json_error('Enter a single-line subject and a message within the length limits.', 422);
+    }
+
+    $attachments = [];
+    if (isset($input['attachment'])) {
+        $file = $input['attachment'];
+        $filename = $file['filename'] ?? null;
+        $content = $file['content'] ?? null;
+        if (!is_string($filename) || !preg_match('/\A[^\/\\\\\x00-\x1f]{1,150}\.pdf\z/i', $filename)
+            || !is_string($content) || strlen($content) > 2796204) {
+            json_error('Choose a PDF under 2 MB.', 422);
+        }
+        $decoded = base64_decode($content, true);
+        if ($decoded === false || strlen($decoded) > 2097152 || substr($decoded, 0, 5) !== '%PDF-') {
+            json_error('Choose a valid PDF under 2 MB.', 422);
+        }
+        $attachments[] = ['filename' => $filename, 'content' => base64_encode($decoded)];
+    }
+
+    $result = DJ_Mailer::sendDeskDraft($to, $subject, $body, $requestId, $attachments);
+    if (empty($result['ok'])) {
+        $code = (int)($result['httpCode'] ?? 0);
+        if ($code) json_error('Resend did not confirm the send (HTTP ' . $code . '). Check Desk Settings or retry the same draft.', 502);
+        if (strpos($result['error'], 'Network error') === 0) {
+            json_error('Resend did not confirm the send. Retry the same draft before sending manually.', 502);
+        }
+        json_error($result['error'], 503);
+    }
+    json_response(['ok' => true, 'message' => 'Resend accepted the email.']);
 }
 
 if ($path === 'admin/email/test' && $method === 'POST') {
@@ -1251,7 +1299,7 @@ if (preg_match('#^(admin|portal)/events/([a-f0-9-]+)/contracts$#', $path, $m)) {
                 'signer' => true,
                 'scope' => ($school || $signerEmail === strtolower($event['client']['email'])) ? 'both' : 'contract'
             ];
-            if (DJ_Mailer::isConfigured()) {
+            if (empty($input['reviewEmail']) && DJ_Mailer::isConfigured()) {
                 $evDate = !empty($event['date']) ? date('F j, Y', strtotime($event['date'])) : 'TBD';
                 $mailRes = DJ_Mailer::sendClientInvitation(
                     $signerEmail, $signerName ?: 'Valued Client', $event['name'] ?? 'Your Upcoming Event',

@@ -1,3 +1,4 @@
+import {composeEmail} from './email-compose.js?v=1';
 export function schoolInvoiceDocument(invoice,esc,money){
   const s=invoice.snapshot||{},rows=s.lineItems||[];
   const cell=value=>esc(value??'');
@@ -58,7 +59,7 @@ export async function mountSchoolInvoices({api,app,event,esc,money,message}){
    shell.className='card';shell.style.margin='12px 0';
    shell.innerHTML='<summary><strong>'+safe(invoice.number)+'</strong> · '+safe(invoice.snapshot.issuedOn)+' · '+safe(money(Number(invoice.snapshot.amountDue||0)))+' invoiced · '+safe(money(invoice.balance))+' remaining · '+safe(invoice.status)+' · '+safe(invoice.paymentStatus)+'</summary>'+
     '<div><p>Payment terms: '+safe(invoice.snapshot.terms==='event'?'ON OR BEFORE THE DATE OF THE EVENT':'Due per invoice')+' · Due date: '+safe(invoice.snapshot.dueDate)+' · PO '+safe(invoice.snapshot.poNumber||'—')+'</p>'+
-    '<button type="button" class="button secondary" data-print>Print / Save PDF</button>'+
+    '<button type="button" class="button secondary" data-print>Print / Save PDF</button> <button type="button" data-email-invoice>Review invoice email</button>'+
     (invoice.snapshot.billLater>0?'<p>Balance to invoice separately: <strong>'+safe(money(Number(invoice.snapshot.billLater)))+'</strong>.</p>':'')+
     '<p><strong>Check tracking</strong> — Received checks are not counted as cleared payments.</p>'+
     '<form data-check-create class="grid" '+(invoice.status!=='Issued'?'hidden':'')+'>'+field('Check number','checkNumber','','text','required maxlength="100"')+
@@ -66,6 +67,7 @@ export async function mountSchoolInvoices({api,app,event,esc,money,message}){
     field('Date received','receivedOn',new Date().toISOString().slice(0,10),'date','required')+
     '<button type="submit" class="button secondary">Record check received</button><small data-check-error role="status"></small></form>'+
     '<div data-check-list></div><details><summary>Invoice audit history</summary><ul>'+invoice.history.map(h=>'<li>'+safe(h.created_at)+' · '+safe(h.action)+' · '+safe(h.details)+'</li>').join('')+'</ul></details></div>';
+   shell.querySelector('[data-email-invoice]').onclick=()=>composeEmail(api,{to:event.client?.email,subject:'Invoice '+invoice.number+' for '+event.name,body:'Hello,\n\nPlease find the invoice for '+event.name+' attached.\n\nThank you,\nDJ Jesse B.'},{requireAttachment:true});
    shell.querySelector('[data-print]').onclick=()=>{try{print(invoice);}catch(error){message(error.message,true);}};
    shell.querySelector('[data-check-create]').onsubmit=async e=>{e.preventDefault();const f=e.currentTarget,b=f.querySelector('button');b.disabled=true;try{await api(endpoint+'/'+invoice.id+'/checks','POST',{checkNumber:f.elements.checkNumber.value,amount:Number(f.elements.amount.value),receivedOn:f.elements.receivedOn.value});message('Check received and recorded. It will not count as paid until cleared.');await load();}catch(error){f.querySelector('[data-check-error]').textContent=error.message;message(error.message,true);b.disabled=false;}};
    const checkList=shell.querySelector('[data-check-list]');

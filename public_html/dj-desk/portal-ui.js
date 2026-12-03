@@ -7,9 +7,9 @@ import {mountPackageSummary} from './package-ui.js?v=221';
 import {timeField,bindTimeFields,readTime} from './time-input.js?v=180';
 import {mountWedding} from './wedding-ui.js?v=193';
 import {bindPlaybookButton} from './playbook.js?v=1';
-import {mountContracts} from './contracts-ui.js?v=230';
+import {mountContracts} from './contracts-ui.js?v=231';
 import {stripePaymentUrl} from './stripe-ui.js?v=182';
-import {mountSchoolInvoices,showSchoolInvoice} from './school-invoice-ui.js?v=234';
+import {mountSchoolInvoices,showSchoolInvoice} from './school-invoice-ui.js?v=235';
 
 export function momentTitle(item) {
  const title = [item.detail, item.activity].find(value => typeof value === 'string' && value.trim());

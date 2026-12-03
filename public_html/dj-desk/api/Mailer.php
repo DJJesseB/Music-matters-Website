@@ -33,6 +33,25 @@ class DJ_Mailer {
         return true;
     }
 
+    public static function sendDeskDraft(string $to, string $subject, string $body, string $requestId, array $attachments): array {
+        if ((self::$config['provider'] ?? 'resend') !== 'resend' || !self::isConfigured()) {
+            return ['ok' => false, 'error' => 'Enable and configure Resend in Desk Settings, or copy the draft for manual sending.'];
+        }
+
+        $host = strtolower(explode(':', $_SERVER['HTTP_HOST'] ?? '', 2)[0]);
+        if (!in_array($host, ['staging.music-matters.me', 'music-matters.me', 'www.music-matters.me'], true)) {
+            return ['ok' => false, 'error' => 'Email delivery is disabled on this host.'];
+        }
+
+        $html = nl2br(htmlspecialchars($body, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'));
+        return self::send($to, $subject, $html, [
+            'text' => $body,
+            'attachments' => $attachments,
+            'idempotency_key' => 'desk-draft/' . $requestId,
+            'customer_message' => true,
+        ]);
+    }
+
     /**
      * Get sender email address
      */
@@ -66,6 +85,14 @@ class DJ_Mailer {
      * @return array ['ok' => bool, 'id' => ?string, 'error' => ?string]
      */
     public static function send($to, string $subject, string $html, array $options = []): array {
+        $host = strtolower(explode(':', $_SERVER['HTTP_HOST'] ?? '', 2)[0]);
+        $redirect = !empty($options['customer_message']) && str_starts_with($host, 'staging.');
+        if ($redirect) {
+            $to = trim((string)(self::$config['recipient_override'] ?? self::$config['staging_test_inbox'] ?? ''));
+            if (!filter_var($to, FILTER_VALIDATE_EMAIL)) {
+                return ['ok' => false, 'error' => 'Staging has no valid test inbox.'];
+            }
+        }
         $toAddresses = is_array($to) ? array_values(array_filter(array_map('trim', $to))) : [trim((string)$to)];
         $toAddresses = array_filter($toAddresses, function($e) {
             return filter_var($e, FILTER_VALIDATE_EMAIL) !== false;
@@ -85,19 +112,19 @@ class DJ_Mailer {
 
         // Include admin copy if configured
         $bcc = [];
-        if (!empty(self::$config['admin_copy']) && !empty(self::$config['admin_email'])) {
+        if (!$redirect && !empty(self::$config['admin_copy']) && !empty(self::$config['admin_email'])) {
             $adminEmail = trim(self::$config['admin_email']);
             if (!in_array(strtolower($adminEmail), array_map('strtolower', $toAddresses), true)) {
                 $bcc[] = $adminEmail;
             }
         }
-        if (!empty($options['bcc'])) {
+        if (!$redirect && !empty($options['bcc'])) {
             $extraBcc = is_array($options['bcc']) ? $options['bcc'] : [$options['bcc']];
             $bcc = array_merge($bcc, $extraBcc);
         }
 
         if ($provider === 'resend') {
-            return self::sendViaResend($toAddresses, $subject, $html, $plainText, $replyTo, $bcc);
+            return self::sendViaResend($toAddresses, $subject, $html, $plainText, $replyTo, $bcc, $options);
         }
 
         return self::sendViaPhpMail($toAddresses, $subject, $html, $plainText, $replyTo);
@@ -106,7 +133,7 @@ class DJ_Mailer {
     /**
      * Deliver email using the Resend HTTPS REST API
      */
-    private static function sendViaResend(array $to, string $subject, string $html, string $plainText, string $replyTo, array $bcc): array {
+    private static function sendViaResend(array $to, string $subject, string $html, string $plainText, string $replyTo, array $bcc, array $options): array {
         $apiKey = trim(self::$config['api_key'] ?? '');
         if (empty($apiKey)) {
             return ['ok' => false, 'error' => 'Resend API key is missing. Enter your key (re_...) in Desk Settings.'];
@@ -135,6 +162,17 @@ class DJ_Mailer {
         if (!empty($bcc)) {
             $payload['bcc'] = array_values(array_unique($bcc));
         }
+        if (!empty($options['attachments'])) {
+            $payload['attachments'] = $options['attachments'];
+        }
+        $headers = [
+            'Authorization: Bearer ' . $apiKey,
+            'Content-Type: application/json',
+            'User-Agent: DJ-Live-Request-Desk/2026',
+        ];
+        if (!empty($options['idempotency_key'])) {
+            $headers[] = 'Idempotency-Key: ' . $options['idempotency_key'];
+        }
 
         $ch = curl_init('https://api.resend.com/emails');
         $jsonPayload = json_encode($payload);
@@ -145,11 +183,7 @@ class DJ_Mailer {
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_TIMEOUT        => 20,
             CURLOPT_CONNECTTIMEOUT => 10,
-            CURLOPT_HTTPHEADER     => [
-                'Authorization: Bearer ' . $apiKey,
-                'Content-Type: application/json',
-                'User-Agent: DJ-Live-Request-Desk/2026',
-            ],
+            CURLOPT_HTTPHEADER     => $headers,
             CURLOPT_SSL_VERIFYPEER => true,
         ]);
 
@@ -329,7 +363,7 @@ class DJ_Mailer {
             $portalUrl
         );
 
-        return self::send($toEmail, "Your Event Portal Access - {$eventName} ({$brandName})", $html);
+        return self::send($toEmail, "Your Event Portal Access - {$eventName} ({$brandName})", $html, ['customer_message' => true]);
     }
 
     /**

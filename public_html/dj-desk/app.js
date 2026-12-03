@@ -1,20 +1,21 @@
+import {composeEmail} from './email-compose.js?v=1';
 import {mountStripePayments} from './stripe-ui.js?v=181';
-import {mountFollowups} from './followup-ui.js?v=183';
+import {mountFollowups} from './followup-ui.js?v=184';
 import {paymentGuide} from './payment-guide.js?v=221';
 import './lighting-addon.js?v=212';
 import './addon-photo-preview.js?v=206';
 import {musicUI} from './music-ui.js?v=192';
-import {bookingUI} from './intake-ui.js?v=233';
+import {bookingUI} from './intake-ui.js?v=234';
 import {standardDeposit,depositPolicy,calculateDeposit} from './pricing.js?v=180';
 import {mountPackageEditor} from './package-ui.js?v=221';
 import {formMessage,installFormValidation} from './form-feedback.js?v=182';
 import {timeField,bindTimeFields} from './time-input.js?v=180';
-import {portalUI} from './portal-ui.js?v=251';
+import {portalUI} from './portal-ui.js?v=252';
 import {bindPlaybookButton} from './playbook.js?v=1';
-import {mountSchoolInvoices} from './school-invoice-ui.js?v=234';
+import {mountSchoolInvoices} from './school-invoice-ui.js?v=235';
 import {mountEventPayments} from './event-payments-ui.js?v=3';
 import {setupUI} from './setup-ui.js?v=207';
-import {insuranceUI} from './insurance-ui.js?v=1';
+import {insuranceUI} from './insurance-ui.js?v=2';
 import {socialMediaUI} from './social-media-ui.js?v=1';
 import {financeUI} from './finance-ui.js?v=1';
 const app=document.querySelector('#app'),notice=document.querySelector('#notice');
@@ -40,7 +41,7 @@ function dashboard(){const pendingRequests=requests.filter(r=>['Pending','Ready 
  const insuranceLink=document.createElement('section');insuranceLink.className='card';insuranceLink.innerHTML='<div class="heading"><div><h2>Insurance Center</h2><p>Create official COIs with NEXT and track certificates by booking.</p></div><a class="button secondary" href="#insurance">Manage certificates</a></div>';app.append(insuranceLink);
  const followupAlert=document.createElement('section');followupAlert.className='card followup-alert-card';app.append(followupAlert);api('admin/followups').then(drafts=>{if(!followupAlert.isConnected)return;followupAlert.innerHTML='<h2>Follow-ups awaiting review · '+drafts.length+'</h2>'+(drafts.length?drafts.map(d=>`<p><a href="#event/${d.eventId}">${esc(d.eventName)} →</a> · ${esc(d.kind==='deposit'?'retainer':d.kind)}</p>`).join(''):'<p>No reminder drafts waiting. Configure follow-ups in Event HQ.</p>');}).catch(error=>{if(followupAlert.isConnected)followupAlert.textContent=error.message;});
 }
-const insurance=insuranceUI({app,head,message,getEvents:()=>events});
+const insurance=insuranceUI({api,app,head,message,getEvents:()=>events});
 function insights(kind){
  const live=events.filter(active),todayDate=today();
  const attentionReasons=e=>[
@@ -148,6 +149,19 @@ function editor(e, initialTab='overview', closeoutNote){
  if(!isNew)bindPlaybookButton(app.querySelector('[data-open-playbook]'),{id:e.id,api,message});
  const saveButton=form.querySelector('#saveBooking');
  const contractButton=form.querySelector('[data-prepare-contract]');
+ if (!isNew) {
+  const buttons=document.createElement('div');
+  buttons.className='wide event-hq-links';
+  buttons.innerHTML='<button type="button" data-email-client>Email client</button> <button type="button" class="secondary" data-booking-email>Review booking confirmation</button>';
+  buttons.querySelector('[data-email-client]').onclick=()=>composeEmail(api,{to:e.client.email,subject:'',body:''});
+  buttons.querySelector('[data-booking-email]').onclick=()=>composeEmail(api,{
+   to:e.client.email,
+   subject:'Booking confirmation for '+e.name,
+   body:'Hi '+e.client.name+',\n\nI’m writing to confirm your booking for '+e.name+' on '+e.date+'.\n\nThanks,\nDJ Jesse B.'
+  });
+  form.querySelector('[name=email]').closest('label').after(buttons);
+ }
+
  let preparingContract=false;
  contractButton.onclick=()=>{
   preparingContract=true;

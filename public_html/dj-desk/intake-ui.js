@@ -2,8 +2,9 @@ import {inquiryFields,bindUnknowns,travelFields} from './inquiry-details.js?v=3'
 import {bindWeddingReview,weddingReview,weddingVenueFields} from './wedding-inquiry-review.js?v=2';
 import {additionalTimeControl,setAdditionalTimeAvailable} from './additional-time.js?v=205';
 import {foamSticksControl} from './foam-sticks.js?v=205';
+import {composeEmail} from './email-compose.js?v=1';
 import {newId} from './request-id.js?v=180';
-import {openDeclineDraft,responseDraftCard} from './decline-ui.js?v=181';
+import {openDeclineDraft,responseDraftCard} from './decline-ui.js?v=182';
 import {arrangeAddons} from './addon-layout.js?v=180';
 import {chooseEvent,eventChoices} from './event-picker.js?v=180';
 import {privateIntake} from './private-intake.js?v=215';
@@ -156,11 +157,9 @@ export function bookingUI({api,app,head,esc,field,area,money,message}){
     const missing=r.missingDetails?.join(', ')||'the venue and event schedule';
     target.innerHTML=`<p>The link works for one submission and expires in seven days.</p><label>Subject<input name="subject" value="A few details for your DJ inquiry"></label>
      <label>Email draft<textarea name="body" rows="7">${esc('Hi '+r.name+',\n\nCould you confirm '+missing+' for your event? You can update those details here:\n'+url+'\n\nThanks,\nDJ Jesse B.')}</textarea></label>
-     <label>Customer update link<input readonly value="${esc(url)}"></label><a class="button">Open email draft</a>`;
-    const draft=target.querySelector('a'),subject=target.querySelector('[name=subject]'),body=target.querySelector('[name=body]');
-    const updateDraft=()=>{draft.href='mailto:'+encodeURIComponent(r.email||'')+'?subject='+encodeURIComponent(subject.value)+'&body='+encodeURIComponent(body.value);};
-    target.addEventListener('input',updateDraft);
-    updateDraft();
+     <label>Customer update link<input readonly value="${esc(url)}"></label><button type="button">Review email</button>`;
+    const subject=target.querySelector('[name=subject]'),body=target.querySelector('[name=body]');
+    target.querySelector('button').onclick=()=>composeEmail(api,{to:r.email,subject:subject.value,body:body.value});
    }catch(err){message(err.message,true,err.field);button.disabled=false;}
   };
  }
@@ -183,6 +182,7 @@ export function bookingUI({api,app,head,esc,field,area,money,message}){
  };
  const editDecline=(request,reason)=>openDeclineDraft({request,reason,esc,onSave:async draft=>{const result=await api('admin/requests/'+request.id+'/'+(request.state==='Declined'?'response':'decline'),'POST',{...draft,version:request.version});await requests();message(result.message);}});
  app.querySelectorAll('[data-edit-response]').forEach(button=>button.onclick=()=>editDecline(rows.find(r=>r.id===button.dataset.editResponse)));
+ app.querySelectorAll('[data-email-response]').forEach(button=>button.onclick=()=>{const r=rows.find(r=>r.id===button.dataset.emailResponse);const draft=r.declineResponse;composeEmail(api,{to:draft.to||r.email,subject:draft.subject,body:draft.body},{onSent:()=>{button.closest('.saved-decline-draft').querySelector('[data-response-copy-status]').textContent='Resend accepted the response.';button.disabled=true;}});});
  app.querySelectorAll('[data-copy-response]').forEach(button=>button.onclick=async()=>{const draft=rows.find(r=>r.id===button.dataset.copyResponse).declineResponse;try{await navigator.clipboard.writeText('Subject: '+draft.subject+'\n\n'+draft.body);button.closest('.saved-decline-draft').querySelector('[data-response-copy-status]').textContent='Response copied. Nothing has been sent.';}catch{button.closest('.saved-decline-draft').querySelector('[data-response-copy-status]').textContent='Copy is unavailable in this browser. Select and copy the response above.';}});
  const showLink=(card,url,label)=>{const box=card.querySelector('.request-link');box.textContent=label;const input=document.createElement('input');input.readOnly=true;input.value=url;input.setAttribute('aria-label','Client access link');input.onclick=()=>input.select();box.append(input);};
  app.querySelectorAll('[data-approve],[data-decline]').forEach(button=>button.onclick=async()=>{const id=button.dataset.approve||button.dataset.decline,r=rows.find(r=>r.id===id),card=button.closest('.request-card');if(button.dataset.decline){editDecline(r,card.querySelector('[name=lodging]')?.value==='Decline'?'travel':'unavailable');return;}const requiresReview=r.availability?.level!=='available';const acknowledged=!!card.querySelector('[data-review-ack]')?.checked;if(requiresReview&&!acknowledged){message('Review the availability warnings and check the confirmation box first.',true);return;}button.disabled=true;try{const result=await api('admin/requests/'+id+'/approve','POST',{version:r.version,acknowledgeReview:acknowledged,travel:Object.fromEntries(new FormData(card.querySelector('[data-review-form]'))),overrideReason:card.querySelector('[name=overrideReason]').value,acknowledgeTravel:card.querySelector('[name=acknowledgeTravel]').checked,holdHours:card.querySelector('[name=holdHours]').value||0});await requests();if(result.eventId){const current=app.querySelector(`[data-request="${id}"]`);const appUrl=(location.origin+location.pathname).replace(/index\.(php|html)$/i,'');showLink(current,appUrl+(result.token?'#invite/'+result.token:'#portal/'+result.eventId),'Preliminary approval saved. Prepare the contract in Event HQ before sharing this signing-access link. No email has been sent.');}message(result.message||'Date approved.');}catch(err){message(err.message,true,err.field);button.disabled=false;}});
