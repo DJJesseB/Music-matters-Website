@@ -48,7 +48,6 @@ class DJ_Mailer {
             'text' => $body,
             'attachments' => $attachments,
             'idempotency_key' => 'desk-draft/' . $requestId,
-            'customer_message' => true,
         ]);
     }
 
