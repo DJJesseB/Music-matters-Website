@@ -2289,7 +2289,7 @@ function request_availability(array $request, string $requestId, array $events, 
         ];
     }
     foreach ($pending as $row) {
-        if ($row['id'] === $requestId || !in_array($row['state'], ['Pending', 'Ready for review', 'Awaiting information', 'Preliminarily approved'], true)) continue;
+        if ($row['id'] === $requestId || !in_array($row['state'], ['Pending', 'Ready for review', 'Awaiting information', 'Approved for contract', 'Preliminarily approved'], true)) continue;
         $body = json_decode($row['body'], true) ?: [];
         if (($body['date'] ?? '') === $date) {
             $holdUntil = $row['state'] === 'Preliminarily approved' && !empty($body['holdUntil']) && strtotime($body['holdUntil']) > time() ? $body['holdUntil'] : null;
@@ -2365,7 +2365,7 @@ if ($method === 'POST' && preg_match('#^admin/requests/([a-f0-9-]+)/(approve|pre
     $active = in_array($row['state'], ['Pending', 'Ready for review', 'Awaiting information'], true) && empty($row['event_id']);
     if ((int)($input['version'] ?? 0) !== (int)$row['version']) json_error('This inquiry changed. Refresh the list.', 409);
     $actor = (string)($admin['user']['id'] ?? 'Admin');
-    $preliminary = $row['state'] === 'Preliminarily approved' && empty($row['event_id']);
+    $approvedForContract = in_array($row['state'], ['Approved for contract', 'Preliminarily approved'], true) && empty($row['event_id']);
     $saveInquiry = function (array $body, string $state) use ($reqs_table, $id, $row): void {
         if (!DJ_Database::update($reqs_table, ['body' => json_encode($body, JSON_THROW_ON_ERROR), 'state' => $state, 'version' => (int)$row['version'] + 1], ['id' => $id, 'version' => $row['version']])) {
             json_error('This inquiry changed. Refresh the list.', 409);
@@ -2378,7 +2378,7 @@ if ($method === 'POST' && preg_match('#^admin/requests/([a-f0-9-]+)/(approve|pre
     }
 
     if (in_array($action, ['reopen', 'withdraw', 'revise-quote'], true)) {
-        if (!$preliminary && !($action === 'revise-quote' && $active) &&
+        if (!$approvedForContract && !($action === 'revise-quote' && $active) &&
             !($action === 'reopen' && in_array($row['state'], ['Declined', 'Withdrawn'], true) && empty($row['event_id']))) {
             json_error('This action requires an inquiry without a booking or contract.', 409);
         }
@@ -2398,7 +2398,7 @@ if ($method === 'POST' && preg_match('#^admin/requests/([a-f0-9-]+)/(approve|pre
             $reason = number_format($previous, 2) . ' → ' . number_format($amount, 2) . '. ' . $reason;
         }
         unset($b['informationRequest'], $b['travelReview'], $b['holdUntil']);
-        $labels = ['reopen' => 'Reopened', 'withdraw' => 'Preliminary approval withdrawn', 'revise-quote' => 'Quote revised'];
+        $labels = ['reopen' => 'Reopened', 'withdraw' => 'Approval withdrawn', 'revise-quote' => 'Quote revised'];
         $saveInquiry(DJ_InquiryReview::audit($b, $labels[$action], $actor, $reason),
             $action === 'withdraw' ? 'Withdrawn' : (DJ_InquiryReview::missing($b) ? 'Pending' : 'Ready for review'));
         json_response(['message' => $labels[$action] . '.']);
@@ -2425,29 +2425,24 @@ if ($method === 'POST' && preg_match('#^admin/requests/([a-f0-9-]+)/(approve|pre
         $missing = DJ_InquiryReview::missing($b);
         $travel = DJ_InquiryReview::travel($b, is_array($input['travel'] ?? null) ? $input['travel'] : [], DJ_InquiryReview::settings($config));
         $missing = array_merge($missing, $travel['missing']);
-        $override = is_string($input['overrideReason'] ?? null) ? trim($input['overrideReason']) : '';
-        if ($missing && strlen($override) < 5) json_error('Required details are missing: ' . implode(', ', $missing) . '.', 422);
-        if (strlen($override) > 1000) json_error('Keep the override reason under 1,000 characters.', 422);
+        if ($missing) json_error('Required details are missing: ' . implode(', ', $missing) . '. Request the missing information before approving.', 422);
         if ($travel['lodging'] === 'Decline') json_error('Use Decline request to record this lodging decision.', 422);
         if (!empty($travel['warnings']) && empty($input['acknowledgeTravel'])) {
             json_error(implode(' and ', $travel['warnings']) . '. Estimated total: ' . $travel['totalMinutes'] . ' minutes. Estimated arrival: ' . $travel['arrivalHome'] . '. Acknowledge the travel warnings to proceed.', 409);
         }
-        $availability = request_availability($b, $id, DJ_Database::get_all_events(), DJ_Database::get_results("SELECT * FROM $reqs_table WHERE state IN ('Pending', 'Ready for review', 'Awaiting information', 'Preliminarily approved')"));
+        $availability = request_availability($b, $id, DJ_Database::get_all_events(), DJ_Database::get_results("SELECT * FROM $reqs_table WHERE state IN ('Pending', 'Ready for review', 'Awaiting information', 'Approved for contract', 'Preliminarily approved')"));
         if ($availability['level'] !== 'available' && empty($input['acknowledgeReview'])) {
             json_error('Availability review is required before approving this date. Refresh and review the conflicts.', 409);
         }
-        $holdHours = filter_var($input['holdHours'] ?? 0, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0, 'max_range' => 168]]);
-        if ($holdHours === false) json_error('Enter a hold between 0 and 168 hours.', 422);
         unset($b['informationRequest'], $b['holdUntil']);
-        if ($holdHours) $b['holdUntil'] = gmdate(DATE_ATOM, time() + $holdHours * 3600);
         $b['travelReview'] = $travel;
-        $saveInquiry(DJ_InquiryReview::audit($b, 'Preliminary approval', $actor, $override), 'Preliminarily approved');
-        json_response(['message' => 'Preliminary approval saved. You can review it again before preparing a contract.']);
+        $saveInquiry(DJ_InquiryReview::audit($b, 'Request approved', $actor), 'Approved for contract');
+        json_response(['message' => 'Request approved. Prepare the contract when you are ready. The date is not confirmed until the contract is signed and the retainer is paid.']);
     } elseif ($action === 'prepare-contract') {
-        if (!$preliminary) json_error('Preliminary approval is required.', 409);
+        if (!$approvedForContract) json_error('Admin approval is required before preparing the contract.', 409);
         if (!empty($b['holdUntil']) && strtotime($b['holdUntil']) <= time()) json_error('The hold has expired. Reopen and review the inquiry.', 409);
         if (DJ_InquiryReview::missing($b)) json_error('Complete the venue and schedule before preparing a contract. Reopen the inquiry to edit details.', 422);
-        $availability = request_availability($b, $id, DJ_Database::get_all_events(), DJ_Database::get_results("SELECT * FROM $reqs_table WHERE state IN ('Pending', 'Ready for review', 'Awaiting information', 'Preliminarily approved')"));
+        $availability = request_availability($b, $id, DJ_Database::get_all_events(), DJ_Database::get_results("SELECT * FROM $reqs_table WHERE state IN ('Pending', 'Ready for review', 'Awaiting information', 'Approved for contract', 'Preliminarily approved')"));
         if ($availability['level'] !== 'available' && empty($input['acknowledgeReview'])) json_error('Review the current availability warnings first.', 409);
         $eventInput = [
             'name' => ($b['name'] ?? 'Client') . ' • ' . ($b['type'] ?? 'Event'),
