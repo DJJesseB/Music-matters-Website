@@ -563,6 +563,9 @@ if ($path === 'admin/email/compose' && $method === 'POST') {
     $subject = $input['subject'] ?? null;
     $body = $input['body'] ?? null;
     $requestId = $input['requestId'] ?? null;
+    if (($input['sendConfirmed'] ?? false) !== true) {
+        json_error('Confirm sending before this email can be delivered.', 409);
+    }
     if (!is_string($to) || !filter_var($to, FILTER_VALIDATE_EMAIL)) {
         json_error('Enter a valid recipient address.', 422);
     }
