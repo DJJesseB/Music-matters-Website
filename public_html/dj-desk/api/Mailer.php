@@ -371,7 +371,7 @@ class DJ_Mailer {
      */
     public static function sendPortalMessage(string $toEmail, string $senderEmail, string $eventName, string $eventDate, string $message): array {
         $clean = static fn(string $value): string => htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-        $eventName = trim(preg_replace('/[\\r\\n]+/', ' ', $eventName));
+        $eventName = trim(str_replace(["\r", "\n"], ' ', $eventName));
         $safeMessage = nl2br($clean($message));
         $body = '
             <h2 style="margin:0 0 16px;color:#ffffff;font-size:22px;">New Event Portal Message</h2>
