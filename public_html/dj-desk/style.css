@@ -438,3 +438,72 @@ img[data-addon-photo]{cursor:zoom-in}img[data-addon-photo]:focus-visible{outline
 .wedding-field-error:not([hidden]) {display:block;margin:4px 0 10px}
 #dateRequest [aria-invalid="true"] {border-color:#ffb4a9}
 .addon-photo-dialog [role="status"] {margin:14px 0 0}
+
+
+/* Date Requests: make each review area and action group easier to scan. */
+.request-card form[data-review-form]{
+  margin-top:22px;
+  padding:18px;
+  border:1px solid #526044;
+  border-radius:12px;
+  background:#191f19;
+}
+.request-card form[data-review-form]>details{
+  margin:0 0 14px;
+  border:1px solid #46513f;
+  border-radius:9px;
+  background:#202720;
+  overflow:hidden;
+}
+.request-card form[data-review-form]>details>summary{
+  padding:13px 15px;
+  cursor:pointer;
+  color:#f5f6f2;
+  font-weight:650;
+}
+.request-card form[data-review-form]>details[open]>:not(summary){
+  margin-left:15px;
+  margin-right:15px;
+}
+.request-card form[data-review-form]>details[open]>:last-child{
+  margin-bottom:14px;
+}
+.request-card form[data-review-form]>p{
+  margin:14px 0;
+}
+.request-card form[data-review-form]>button[data-request-information]{
+  margin-top:8px;
+}
+.request-card>.request-actions{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:14px 16px;
+  margin:20px 0 0;
+  padding:18px;
+  border:1px solid #526044;
+  border-radius:12px;
+  background:#191f19;
+}
+.request-card>details:not(.declined-requests){
+  margin:14px 0;
+  border:1px solid #46513f;
+  border-radius:9px;
+  background:#1b211b;
+  overflow:hidden;
+}
+.request-card>details:not(.declined-requests)>summary{
+  padding:13px 15px;
+  cursor:pointer;
+  color:#d8e2d0;
+  font-weight:650;
+}
+.request-card>details:not(.declined-requests)[open]>:not(summary){
+  margin-left:15px;
+  margin-right:15px;
+}
+@media(max-width:650px){
+  .request-card form[data-review-form],
+  .request-card>.request-actions{padding:14px}
+  .request-card>.request-actions>*{max-width:100%}
+}
