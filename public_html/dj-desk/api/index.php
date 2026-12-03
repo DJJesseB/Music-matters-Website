@@ -974,6 +974,53 @@ if ($path === 'portal/events' && $method === 'GET') {
     }
 }
 
+if ($method === 'POST' && preg_match('#^portal/events/([a-f0-9-]+)/message$#', $path, $m)) {
+    require_db();
+    $session = require_auth();
+    if (($session['user']['role'] ?? '') !== 'client') {
+        json_error('This messaging option is for client accounts.', 403);
+    }
+    if (empty($session['csrf']) || !hash_equals($session['csrf'], (string)($_SERVER['HTTP_X_CSRF_TOKEN'] ?? ''))) {
+        json_error('Session validation failed. Refresh and try again.', 403);
+    }
+
+    $event = DJ_Database::get_event($m[1]);
+    if (!$event) json_error('Event not found', 404);
+    if (!DJ_ClientBooking::access($session['user'], $event)) {
+        json_error('You do not have access to this event portal.', 403);
+    }
+
+    $body = $input['message'] ?? null;
+    if (!is_string($body) || trim($body) === '' || mb_strlen(trim($body), 'UTF-8') > 4000) {
+        json_error('Enter a message up to 4,000 characters.', 422, 'message');
+    }
+    $senderEmail = trim((string)($session['user']['email'] ?? ''));
+    if (!filter_var($senderEmail, FILTER_VALIDATE_EMAIL)) {
+        json_error('Your account email is unavailable. Contact Jesse for help.', 422);
+    }
+
+    $recipient = trim((string)($config['email']['reply_to'] ?? ''));
+    if (!filter_var($recipient, FILTER_VALIDATE_EMAIL)) {
+        $recipient = trim((string)($config['admin']['email'] ?? ''));
+    }
+    if (!filter_var($recipient, FILTER_VALIDATE_EMAIL)) {
+        json_error('Client messaging is not configured yet. Contact Jesse for help.', 503);
+    }
+
+    $sent = DJ_Mailer::sendPortalMessage(
+        $recipient,
+        $senderEmail,
+        (string)($event['name'] ?? 'Event'),
+        (string)($event['date'] ?? ''),
+        trim($body)
+    );
+    if (empty($sent['ok'])) {
+        error_log('Client portal message delivery failed for event ' . $m[1] . ': ' . (string)($sent['error'] ?? 'unknown delivery error'));
+        json_error('Your message could not be sent right now. Please try again later.', 502);
+    }
+    json_response(['ok' => true]);
+}
+
 // -------------------------------------------------------------
 // 3. EVENT PLANNING & ACCESS
 // -------------------------------------------------------------
