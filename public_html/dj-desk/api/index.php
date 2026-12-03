@@ -2019,7 +2019,15 @@ if (preg_match('#^admin/events/([a-f0-9-]+)/music/qr$#', $path, $m)) {
 function synthesize_quote(array $body): array {
     $type = $body['type'] ?? 'Wedding';
     $guests = (int)($body['guests'] ?? 120);
-    $total = (float)($body['quote']['total'] ?? ($body['amount'] ?? ($type === 'Corporate' ? 2200 : ($type === 'School dance' ? 1800 : 2500))));
+    $legacyPrivateQuote = $type === 'Private party' && ($body['quote']['catalogVersion'] ?? '') === '2026-11-private-v3';
+    $selection = is_array($body['selection'] ?? null) ? $body['selection'] : (is_array($body['quote']['selection'] ?? null) ? $body['quote']['selection'] : []);
+    $privateHours = (float)($selection['djHours'] ?? 4);
+    if (!is_finite($privateHours) || $privateHours < 0 || $privateHours > 24) $privateHours = 4;
+    $privateHours = round($privateHours * 2) / 2;
+    $privateTotal = min(4, $privateHours) * 200 + max(0, $privateHours - 4) * 300;
+    $hasSavedQuote = is_array($body['quote'] ?? null) && !empty($body['quote']['catalogVersion']) && !$legacyPrivateQuote;
+    $total = (float)(($legacyPrivateQuote ? null : ($body['quote']['total'] ?? null)) ?? ($body['amount'] ?? ($type === 'Corporate' ? 2200 : ($type === 'School dance' ? 1800 : 800))));
+    if ($type === 'Private party' && (!$hasSavedQuote || $legacyPrivateQuote)) $total = $privateTotal;
 
     if ($type === 'Wedding') {
         return [
@@ -2112,24 +2120,33 @@ function synthesize_quote(array $body): array {
             'coverageHours' => 4
         ];
     } else {
+        $privateEvent = $type === 'Private party';
+        $hours = $privateEvent ? $privateHours : 4;
+        $firstHours = min(4, $hours);
+        $extraHours = max(0, $hours - 4);
+        $items = [];
+        if ($firstHours > 0) $items[] = ['name' => 'DJ Jesse B. DJ and MC service', 'quantity' => $firstHours, 'unitPrice' => $privateEvent ? 200 : 300, 'total' => $firstHours * ($privateEvent ? 200 : 300)];
+        if ($privateEvent && $extraHours > 0) $items[] = ['name' => 'Additional DJ time booked in advance', 'quantity' => $extraHours * 2, 'unitPrice' => 150, 'total' => $extraHours * 300];
+        if (!$privateEvent && !$items) $items[] = ['name' => 'DJ Jesse B. DJ and MC service', 'quantity' => 4, 'unitPrice' => round($total / 4, 2), 'total' => $total];
         return [
-            'catalogVersion' => '2026-11-private-v3',
+            'catalogVersion' => $privateEvent ? '2026-12-private-v10' : '2026-11-private-v3',
             'selection' => [
                 'id' => ($type === 'Corporate' ? 'corporate' : 'private'),
                 'guestCount' => $guests,
-                'djHours' => 4,
-                'lighting' => 'none',
-                'glow' => false,
-                'bubbles' => false,
-                'haze' => false,
-                'additionalSound' => false,
-                'extraSubwoofers' => 0
+                'djHours' => $hours,
+                'basicLighting' => $privateEvent,
+                'lighting' => $selection['lighting'] ?? 'none',
+                'glow' => !empty($selection['glow']),
+                'bubbles' => !empty($selection['bubbles']),
+                'haze' => !empty($selection['haze']),
+                'additionalSound' => !empty($selection['additionalSound']),
+                'extraSubwoofers' => (int)($selection['extraSubwoofers'] ?? 0)
             ],
             'package' => [
                 'id' => ($type === 'Corporate' ? 'corporate' : 'private'),
                 'name' => ($type === 'Corporate' ? 'Corporate event à la carte services' : 'Private event à la carte services'),
                 'price' => $total,
-                'hours' => 4,
+                'hours' => $hours,
                 'features' => [
                     'DJ Jesse B. as your DJ and MC',
                     'Premium sound system',
@@ -2137,11 +2154,9 @@ function synthesize_quote(array $body): array {
                     'Custom DJ booth'
                 ]
             ],
-            'items' => [
-                ['name' => 'DJ Jesse B. DJ and MC service', 'quantity' => 4, 'unitPrice' => round($total / 4, 2), 'total' => $total]
-            ],
+            'items' => $items,
             'total' => $total,
-            'coverageHours' => 4,
+            'coverageHours' => $hours,
             'soundCapacityNotice' => ''
         ];
     }
@@ -2244,7 +2259,8 @@ if ($path === 'admin/requests' && $method === 'GET') {
     foreach ($rows as $r) {
         $b = json_decode($r['body'], true) ?: [];
         unset($b['informationRequest']);
-        if (empty($b['quote']) || empty($b['quote']['package'])) {
+        $legacyPrivateQuote = ($b['type'] ?? '') === 'Private party' && ($b['quote']['catalogVersion'] ?? '') === '2026-11-private-v3';
+        if (empty($b['quote']) || empty($b['quote']['package']) || $legacyPrivateQuote) {
             $b['quote'] = synthesize_quote($b);
         }
 
@@ -2290,6 +2306,9 @@ if ($method === 'POST' && preg_match('#^admin/requests/([a-f0-9-]+)/(approve|pre
     if (!$row) json_error('Request not found', 404);
 
     $b = json_decode($row['body'], true) ?: [];
+    if (($b['type'] ?? '') === 'Private party' && ($b['quote']['catalogVersion'] ?? '') === '2026-11-private-v3') {
+        $b['quote'] = synthesize_quote($b);
+    }
     $active = in_array($row['state'], ['Pending', 'Ready for review', 'Awaiting information'], true) && empty($row['event_id']);
     if ((int)($input['version'] ?? 0) !== (int)$row['version']) json_error('This inquiry changed. Refresh the list.', 409);
     $actor = (string)($admin['user']['id'] ?? 'Admin');
