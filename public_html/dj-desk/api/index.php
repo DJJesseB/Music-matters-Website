@@ -2770,18 +2770,34 @@ if (preg_match('#^admin/events/([a-f0-9-]+)/stripe/([^/]+)/([^/]+)$#', $path, $m
 // 9. DEMO DATA RESET & SEED CONTROLS
 // -------------------------------------------------------------
 
+if ($path === 'admin/clear-staging-event-data' && $method === 'POST') {
+    if (strtolower($_SERVER['HTTP_HOST'] ?? '') !== 'staging.music-matters.me') {
+        json_error('This action is available only on Staging.', 404);
+    }
+    require_db();
+    $session = require_admin();
+    if (empty($session['csrf']) || !hash_equals($session['csrf'], (string)($_SERVER['HTTP_X_CSRF_TOKEN'] ?? ''))) {
+        json_error('Session validation failed. Refresh and try again.', 403);
+    }
+    if (($input['confirm'] ?? false) !== true) {
+        json_error('Confirm that you want to clear Staging event data.', 422);
+    }
+    DJ_Database::clear_staging_event_data();
+    json_response(['ok' => true, 'message' => 'Staging event data cleared. Your setup and admin sign-in are ready to use.']);
+}
+
 if ($path === 'admin/clear-demo' && $method === 'POST') {
     require_db();
     require_admin();
     DJ_Database::clear_sample_data();
-    json_response(['ok' => true, 'message' => 'Sample data cleared cleanly.']);
+    json_response(['ok' => true, 'message' => 'Sample events and requests removed.']);
 }
 
 if ($path === 'admin/seed-demo' && $method === 'POST') {
     require_db();
     require_admin();
     DJ_Database::seed_initial_data(true);
-    json_response(['ok' => true, 'message' => 'Demo events and requests restored successfully.']);
+    json_response(['ok' => true, 'message' => 'Sample events and requests are ready.']);
 }
 
 if ($path === 'admin/reset-desk' && $method === 'POST') {

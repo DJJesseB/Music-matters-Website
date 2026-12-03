@@ -599,78 +599,140 @@ class DJ_Database {
         self::ensure_demo_records_table();
     }
 
-    public static function clear_sample_data(): void {
+    private static function event_child_tables(): array {
+        return [
+            'booking_workflows', 'music_request_settings', 'music_requests',
+            'music_request_blocks', 'music_request_options', 'music_request_votes',
+            'music_request_lifecycle', 'music_kiosks', 'contracts', 'portal_plans',
+            'followup_settings', 'followup_drafts', 'stripe_invoices', 'event_payments',
+            'invitations', 'memberships', 'contract_memberships', 'paper_contracts',
+            'paper_contract_audit', 'school_invoice_checks', 'school_invoice_audit',
+            'school_invoices'
+        ];
+    }
+
+    private static function table_exists(string $name): bool {
+        $table = self::get_table_name($name);
+        $sql = self::pdo()->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite'
+            ? "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?"
+            : "SELECT 1 FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = ?";
+        return (bool)self::get_var($sql, [$table]);
+    }
+
+    private static function change_demo_data(callable $change): void {
         self::ensure_demo_records_table();
-        $registry = self::get_table_name('demo_records');
-        $records = self::get_results("SELECT table_name, key_name, key_value FROM $registry");
-        $keyColumns = self::demo_record_key_columns();
-        $demoEventIds = [];
-
-        foreach ($records as $record) {
-            if (($record['table_name'] ?? '') === 'events' && ($record['key_name'] ?? '') === 'id') {
-                $demoEventIds[] = (string)$record['key_value'];
-            }
+        $pdo = self::pdo();
+        $pdo->beginTransaction();
+        try {
+            // Serialize the demo controls and Staging clear with a single database row.
+            self::set_meta('demo_data_lock', '1');
+            $change();
+            $pdo->commit();
+        } catch (\Throwable $error) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            throw $error;
         }
+    }
 
-        // Remove dependent rows before their parent rows are deleted.
-        foreach ($demoEventIds as $eventId) {
-            try {
-                $requests = self::get_table_name('music_requests');
-                $history = self::get_table_name('music_request_history');
-                self::pdo()->prepare("DELETE FROM $history WHERE request_id IN (SELECT id FROM $requests WHERE event_id = ?)")->execute([$eventId]);
-            } catch (\Throwable $e) {}
-
-            try {
-                $contracts = self::get_table_name('contracts');
-                $signatures = self::get_table_name('signatures');
-                self::pdo()->prepare("DELETE FROM $signatures WHERE contract_id IN (SELECT id FROM $contracts WHERE event_id = ?)")->execute([$eventId]);
-            } catch (\Throwable $e) {}
-
-            try {
-                $invoices = self::get_table_name('stripe_invoices');
-                $receipts = self::get_table_name('stripe_receipts');
-                self::pdo()->prepare("DELETE FROM $receipts WHERE invoice_id IN (SELECT id FROM $invoices WHERE event_id = ?)")->execute([$eventId]);
-            } catch (\Throwable $e) {}
-
-            $relatedByEvent = [
-                'booking_requests', 'booking_workflows', 'music_request_settings',
-                'music_requests', 'music_request_blocks', 'music_request_options', 'music_request_votes', 'music_kiosks',
-                'music_kiosk_submissions', 'contracts', 'portal_plans',
-                'followup_settings', 'followup_drafts', 'stripe_invoices',
-                'invitations', 'memberships', 'contract_memberships'
-            ];
-            foreach ($relatedByEvent as $table) {
-                try {
-                    $tableName = self::get_table_name($table);
-                    self::pdo()->prepare("DELETE FROM $tableName WHERE event_id = ?")->execute([$eventId]);
-                } catch (\Throwable $e) {
-                    // Optional feature table or table without event_id.
+    public static function clear_staging_event_data(): void {
+        self::change_demo_data(static function (): void {
+            $tables = array_merge([
+                'music_request_history', 'music_kiosk_submissions', 'signatures',
+                'stripe_receipts', 'booking_requests'
+            ], self::event_child_tables(), ['events', 'clients', 'demo_records']);
+            foreach ($tables as $name) {
+                if (self::table_exists($name)) {
+                    $table = self::get_table_name($name);
+                    self::query("DELETE FROM $table");
                 }
             }
-        }
+            if (self::table_exists('google_calendar_events')) {
+                $links = self::get_table_name('google_calendar_events');
+                self::query("DELETE FROM $links WHERE environment = ?", ['staging']);
+            }
+            $sessions = self::get_table_name('sessions');
+            $users = self::get_table_name('users');
+            self::query("DELETE FROM $sessions WHERE user_id IN (SELECT id FROM $users WHERE role = ?)", ['client']);
+            self::query("DELETE FROM $users WHERE role = ?", ['client']);
+            self::delete_meta('seeded');
+        });
+    }
 
-        foreach ($records as $record) {
-            $table = (string)($record['table_name'] ?? '');
-            $key = (string)($record['key_name'] ?? '');
-            if (!isset($keyColumns[$table]) || $keyColumns[$table] !== $key) continue;
-            try {
-                $tableName = self::get_table_name($table);
-                if ($table === 'clients') {
-                    $events = self::get_table_name('events');
-                    self::pdo()->prepare("DELETE FROM $tableName WHERE $key = ? AND NOT EXISTS (SELECT 1 FROM $events WHERE client_id = ?)")->execute([
-                        (string)$record['key_value'],
-                        (string)$record['key_value']
-                    ]);
+    public static function clear_sample_data(): void {
+        self::change_demo_data(static function (): void {
+            $registry = self::get_table_name('demo_records');
+            $records = self::get_results("SELECT table_name, key_name, key_value FROM $registry");
+            $keyColumns = self::demo_record_key_columns();
+            $events = self::get_table_name('events');
+
+            foreach ($records as $record) {
+                if ($record['table_name'] !== 'events' || $record['key_name'] !== 'id') continue;
+                $eventId = $record['key_value'];
+                $dependents = [
+                    ['music_request_history', 'request_id', 'music_requests'],
+                    ['music_kiosk_submissions', 'request_id', 'music_requests'],
+                    ['signatures', 'contract_id', 'contracts'],
+                    ['stripe_receipts', 'invoice_id', 'stripe_invoices']
+                ];
+                foreach ($dependents as [$name, $key, $parent]) {
+                    if (!self::table_exists($name)) continue;
+                    $table = self::get_table_name($name);
+                    $parentTable = self::get_table_name($parent);
+                    self::query("DELETE FROM $table WHERE $key IN (SELECT id FROM $parentTable WHERE event_id = ?)", [$eventId]);
+                }
+                foreach (self::event_child_tables() as $name) {
+                    if (!self::table_exists($name)) continue;
+                    $table = self::get_table_name($name);
+                    self::query("DELETE FROM $table WHERE event_id = ?", [$eventId]);
+                }
+                if (self::table_exists('google_calendar_events')) {
+                    $links = self::get_table_name('google_calendar_events');
+                    self::query("DELETE FROM $links WHERE event_id = ?", [$eventId]);
+                }
+                self::query("DELETE FROM $events WHERE id = ?", [$eventId]);
+            }
+
+            foreach ($records as $record) {
+                $name = $record['table_name'];
+                $key = $record['key_name'];
+                $value = $record['key_value'];
+                if (($keyColumns[$name] ?? null) !== $key || !self::table_exists($name)) continue;
+                $table = self::get_table_name($name);
+                if ($name === 'clients') {
+                    self::query("DELETE FROM $table WHERE id = ? AND NOT EXISTS (SELECT 1 FROM $events WHERE client_id = ?)", [$value, $value]);
                 } else {
-                    self::pdo()->prepare("DELETE FROM $tableName WHERE $key = ?")->execute([(string)$record['key_value']]);
+                    self::query("DELETE FROM $table WHERE $key = ?", [$value]);
                 }
-            } catch (\Throwable $e) {
-                // Ignore stale records whose table has not been installed.
+            }
+
+            self::query("DELETE FROM $registry");
+            self::delete_meta('seeded');
+        });
+    }
+
+    private static function demo_fixture_exists(string $name, string $fixture, string $label): bool {
+        $table = self::get_table_name($name);
+        $registry = self::get_table_name('demo_records');
+        if (self::get_var("SELECT 1 FROM $registry d JOIN $table t ON t.id = d.key_value WHERE d.table_name = ? AND d.key_name = ?", ["fixture:$name", $fixture])) {
+            return true;
+        }
+        $rows = self::get_results(
+            "SELECT t.id, t.body FROM $table t JOIN $registry d ON d.key_value = t.id WHERE d.table_name = ? AND d.key_name = 'id'",
+            [$name]
+        );
+        foreach ($rows as $row) {
+            $body = json_decode($row['body'], true) ?: [];
+            if (($body['name'] ?? '') === $label) {
+                self::mark_demo_fixture($name, $fixture, $row['id']);
+                return true;
             }
         }
+        return false;
+    }
 
-        self::pdo()->exec("DELETE FROM $registry");
-        self::delete_meta('seeded');
+    private static function mark_demo_fixture(string $name, string $fixture, string $id): void {
+        $registry = self::get_table_name('demo_records');
+        self::insert($registry, ['table_name' => "fixture:$name", 'key_name' => $fixture, 'key_value' => $id]);
     }
 
     public static function wipe_all_data(): void {
@@ -692,35 +754,23 @@ class DJ_Database {
         }
     }
 
-    public static function seed_initial_data(bool $force = false): void {
-        self::ensure_demo_records_table();
-        $events_table = self::get_table_name('events');
-        $count = (int)self::get_var("SELECT COUNT(*) FROM $events_table");
-        if (!$force && $count > 0) {
-            return;
-        }
+    public static function seed_initial_data(bool $allowExistingEvents = false): void {
+        self::change_demo_data(static function () use ($allowExistingEvents): void {
+            $events_table = self::get_table_name('events');
+            if (!$allowExistingEvents && (int)self::get_var("SELECT COUNT(*) FROM $events_table") > 0) {
+                return;
+            }
+            self::$tracking_demo_data = true;
+            try {
+                self::insert_missing_demo_fixtures($events_table);
+                self::set_meta('seeded', '1');
+            } finally {
+                self::$tracking_demo_data = false;
+            }
+        });
+    }
 
-        if ($force) {
-            self::clear_sample_data();
-        }
-
-        // 0. Ensure Admin User
-        $users_table = self::get_table_name('users');
-        $adminEmail = strtolower(trim(self::$config['admin']['email'] ?? 'admin@example.com'));
-        $adminPass = self::$config['admin']['password'] ?? 'DJDesk2026!';
-        $adminExists = self::get_var("SELECT 1 FROM $users_table WHERE email = ?", [$adminEmail]);
-        if (!$adminExists) {
-            $salt = bin2hex(random_bytes(16));
-            $hash = hash_pbkdf2('sha256', $adminPass, $salt, 10000, 64);
-            self::insert($users_table, [
-                'id' => self::uuid(),
-                'email' => $adminEmail,
-                'password' => $salt . ':' . $hash,
-                'role' => 'admin'
-            ]);
-        }
-
-        self::$tracking_demo_data = true;
+    private static function insert_missing_demo_fixtures(string $events_table): void {
         $clients_table = self::get_table_name('clients');
         $requests_table = self::get_table_name('booking_requests');
         $music_settings = self::get_table_name('music_request_settings');
@@ -737,519 +787,55 @@ class DJ_Database {
         $future2 = gmdate('Y-m-d', strtotime('+65 days'));
         $future3 = gmdate('Y-m-d', strtotime('+95 days'));
 
-        // 1. Avery & Jordan Wedding
-        $client1Id = self::uuid();
-        $event1Id = self::uuid();
-        $contract1Id = self::uuid();
-        $invoice1Id = self::uuid();
-        $contractHash1 = hash('sha256', $event1Id . ':contract-v1');
+        if (!self::demo_fixture_exists('events', 'wedding', 'Avery & Jordan • Wedding')) {
+            // 1. Avery & Jordan Wedding
+            $client1Id = self::uuid();
+            $event1Id = self::uuid();
+            $contract1Id = self::uuid();
+            $invoice1Id = self::uuid();
+            $contractHash1 = hash('sha256', $event1Id . ':contract-v1');
 
-        self::insert($clients_table, [
-            'id' => $client1Id,
-            'name' => 'Avery Example',
-            'email' => 'client@example.com',
-            'phone' => '555-0101',
-            'organization' => ''
-        ]);
+            self::insert($clients_table, [
+                'id' => $client1Id,
+                'name' => 'Avery Example',
+                'email' => 'client@example.com',
+                'phone' => '555-0101',
+                'organization' => ''
+            ]);
 
-        $weddingBody = [
-            'name' => 'Avery & Jordan • Wedding',
-            'type' => 'Wedding',
-            'date' => $future1,
-            'status' => 'Confirmed',
-            'venue' => 'Willow House',
-            'address' => '100 Main Street',
-            'startTime' => '17:00',
-            'endTime' => '23:00',
-            'setupTime' => '15:30',
-            'loadOutTime' => '23:45',
-            'amount' => 2750,
-            'subtotal' => 2750,
-            'discount' => 0,
-            'depositRequired' => 550,
-            'depositReceived' => 550,
-            'paid' => 550,
-            'package' => 'The Full Wedding Experience',
-            'plannerStatus' => 'Submitted for review',
-            'musicStatus' => 'In progress',
-            'contractStatus' => 'Signed',
-            'guests' => 140,
-            'notes' => 'Full wedding experience package with ceremony, cocktail hour, and wireless uplighting.',
-            'weddingPackage' => [
-                'catalogVersion' => '2026-11-11',
-                'selection' => [
-                    'id' => 'full',
-                    'guestCount' => 140,
-                    'additionalSound' => false,
-                    'extraSubwoofers' => 0,
-                    'booth' => 'White',
-                    'extraHalfHours' => 0,
-                    'lighting' => 'uplighting',
-                    'bubbles' => false,
-                    'haze' => false,
-                    'bubblesApproval' => 'Pending',
-                    'hazeApproval' => 'Pending',
-                    'additionalCharge' => 0,
-                    'chargeNote' => '',
-                    'extraTopPairs' => 0
-                ],
-                'package' => [
-                    'id' => 'full',
-                    'name' => 'The Full Wedding Experience',
-                    'price' => 2500,
-                    'hours' => 5.5,
-                    'ceremony' => true,
-                    'cocktail' => true,
-                    'features' => [
-                        'DJ Jesse B. as your reception DJ and MC',
-                        'A dedicated assistant',
-                        'Wedding Planning App',
-                        'Your choice of white or black DJ booth',
-                        'Ceremony sound with wireless microphones — portable and battery-operated',
-                        'Cocktail-hour sound with custom mix — separate dedicated sound system',
-                        'Premium reception sound system with wireless microphones',
-                        'Advanced dance-floor lighting',
-                        'Up to 5.5 hours total wedding coverage'
-                    ]
-                ],
-                'items' => [
-                    ['name' => 'The Full Wedding Experience', 'quantity' => 1, 'unitPrice' => 2500, 'total' => 2500],
-                    ['name' => 'Wireless uplighting', 'quantity' => 1, 'unitPrice' => 250, 'total' => 250, 'description' => '8 wireless uplights']
-                ],
-                'total' => 2750,
-                'coverageHours' => 5.5,
-                'ceremonyCondition' => 'Included ceremony coverage requires the ceremony to be at the same location as the reception.',
-                'cocktailIncluded' => true,
-                'soundCapacityNotice' => '',
-                'soundReviewRequired' => false
-            ]
-        ];
-
-        self::insert($events_table, [
-            'id' => $event1Id,
-            'client_id' => $client1Id,
-            'body' => json_encode($weddingBody),
-            'version' => 1,
-            'created_at' => gmdate('Y-m-d H:i:s', strtotime('-10 days'))
-        ]);
-
-        $contractSnapshot1 = [
-            'signerName' => 'Avery Example',
-            'signerEmail' => 'client@example.com',
-            'acceptance' => 'I agree to the terms of this contract and intend to sign it electronically.',
-            'disclosure' => 'Electronic signing is provided for your convenience. You may download a copy before and after signing.',
-            'event' => [
+            $weddingBody = [
                 'name' => 'Avery & Jordan • Wedding',
                 'type' => 'Wedding',
                 'date' => $future1,
+                'status' => 'Confirmed',
                 'venue' => 'Willow House',
-                'package' => 'The Full Wedding Experience'
-            ],
-            'financials' => [
+                'address' => '100 Main Street',
+                'startTime' => '17:00',
+                'endTime' => '23:00',
+                'setupTime' => '15:30',
+                'loadOutTime' => '23:45',
                 'amount' => 2750,
+                'subtotal' => 2750,
+                'discount' => 0,
                 'depositRequired' => 550,
-                'balanceDue' => 2200
-            ],
-            'terms' => "EVENT ENTERTAINMENT SERVICES AGREEMENT\nThis agreement is made between DJ Jesse B and Avery Example for the event details and fee specified above.\n1. RETAINER & PAYMENT: A standard upfront non-refundable retainer of $550.00 reserves the event date. The remaining balance of $2,200.00 is due 14 days prior to the event date.\n2. PERFORMANCE & TIMING: DJ Jesse B and assistant will arrive at Willow House 90 minutes prior to scheduled start time for sound check and setup.\n3. CANCELLATION: Written notice is required for rescheduling or cancellations.\n4. VENUE & SOUND: Client ensures adequate power and safe operating space for all sound reinforcement and lighting equipment."
-        ];
-
-        self::insert($contracts_table, [
-            'id' => $contract1Id,
-            'event_id' => $event1Id,
-            'revision' => 1,
-            'snapshot' => json_encode($contractSnapshot1),
-            'hash' => $contractHash1,
-            'recipient_id' => $client1Id,
-            'status' => 'Signed',
-            'created_at' => gmdate('Y-m-d H:i:s', strtotime('-7 days'))
-        ]);
-
-        self::insert($signatures_table, [
-            'contract_id' => $contract1Id,
-            'body' => json_encode([
-                'signatureText' => 'Avery Example',
-                'signerRole' => 'Client / Couple',
-                'accepted' => true,
-                'email' => 'client@example.com',
-                'signedAt' => gmdate('Y-m-d H:i:s', strtotime('-5 days')),
-                'contractHash' => $contractHash1
-            ])
-        ]);
-
-        self::insert($invoices_table, [
-            'id' => $invoice1Id,
-            'event_id' => $event1Id,
-            'kind' => 'retainer',
-            'payer' => 'client@example.com',
-            'amount' => 55000,
-            'status' => 'paid',
-            'url' => 'https://checkout.stripe.com/pay/cs_test_demo_retainer_avery',
-            'number' => 'cs_test_demo_retainer_avery',
-            'body' => json_encode([
-                'id' => 'cs_test_demo_retainer_avery',
-                'payment_status' => 'paid',
-                'amount_total' => 55000,
-                'currency' => 'usd'
-            ]),
-            'created_at' => gmdate('Y-m-d H:i:s', strtotime('-5 days'))
-        ]);
-
-        self::insert($receipts_table, [
-            'payment_id' => 'pi_test_demo_payment_avery_550',
-            'invoice_id' => $invoice1Id,
-            'amount' => 55000,
-            'refunded' => 0,
-            'disputed' => 0,
-            'created_at' => gmdate('Y-m-d H:i:s', strtotime('-5 days'))
-        ]);
-
-        $portalPlan1 = [
-            'answers' => [
-                'couple' => 'Avery & Jordan',
-                'contacts' => 'Jane Smith - Wedding Coordinator (555-0192)',
-                'announcements' => 'Grand entrance at 19:00, Champagne toast at 19:15, Cake cutting at 21:00',
-                'logistics' => 'Load-in at loading ramp adjacent to garden courtyard. Power drop available at DJ booth location.'
-            ],
-            'wedding' => [
-                'values' => [
-                    'couple' => 'Avery & Jordan',
-                    'date' => $future1,
-                    'guest_count' => 140,
-                    'venue' => 'Willow House',
-                    'address' => '100 Main Street'
-                ],
-                'moments' => [
-                    'ceremony' => [
-                        'enabled' => true,
-                        'time' => '17:00',
-                        'timeTbd' => false,
-                        'music' => 'Instrumental indie & acoustic covers',
-                        'notes' => 'Microphone for officiant and reader',
-                        'details' => [
-                            'processional' => "Canon in D - Acoustic Guitar (Bridal Party)\nCan't Help Falling in Love - Kina Grannis (Bride)",
-                            'recessional' => 'Signed, Sealed, Delivered - Stevie Wonder',
-                            'cue_contact' => 'Jane Smith (Coordinator) 555-0192'
-                        ]
-                    ],
-                    'cocktail' => [
-                        'enabled' => true,
-                        'time' => '18:00',
-                        'timeTbd' => false,
-                        'music' => 'Upbeat soul, classic Motown, and warm acoustic indie',
-                        'notes' => 'Courtyard patio sound setup',
-                        'details' => ['style' => 'Warm, soulful & upbeat']
-                    ]
-                ]
-            ],
-            'mustPlay' => "Earth, Wind & Fire - September\nStevie Wonder - Signed, Sealed, Delivered\nABBA - Dancing Queen\nWhitney Houston - I Wanna Dance with Somebody\nBruno Mars - 24K Magic",
-            'doNotPlay' => "Chicken Dance\nMacarena\nCha Cha Slide\nCotton Eye Joe",
-            'playlist' => 'https://open.spotify.com/playlist/sample-wedding-favorites',
-            'timeline' => [
-                ['time' => '17:00', 'activity' => 'Guest Arrival & Prelude', 'notes' => 'Acoustic / instrumental playlist'],
-                ['time' => '17:30', 'activity' => 'Ceremony Processional & Exchange', 'notes' => 'Handheld wireless mic for vows'],
-                ['time' => '18:00', 'activity' => 'Cocktail Hour in Courtyard', 'notes' => 'Soul and Motown groove'],
-                ['time' => '19:00', 'activity' => 'Grand Entrance & Welcome Toast', 'notes' => 'Couple entrance song: 24K Magic'],
-                ['time' => '19:30', 'activity' => 'Dinner Service', 'notes' => 'Acoustic & jazz background music'],
-                ['time' => '20:30', 'activity' => 'First Dance & Special Dances', 'notes' => 'First dance: You Are The Best Thing - Ray LaMontagne'],
-                ['time' => '21:00', 'activity' => 'Open Dance Floor Party', 'notes' => 'High energy party classics, funk, and 2000s throwbacks'],
-                ['time' => '22:45', 'activity' => 'Last Dance & Sparkler Send-off', 'notes' => 'Last dance: Don\'t Stop Believin\' - Journey']
-            ],
-            'submitted' => true,
-            'savedAt' => gmdate('Y-m-d H:i:s', strtotime('-2 days')),
-            'version' => 1
-        ];
-
-        self::insert($plans_table, [
-            'event_id' => $event1Id,
-            'body' => json_encode($portalPlan1),
-            'version' => 1
-        ]);
-
-        $qrToken1 = hash('sha256', $event1Id . ':music-token');
-        self::insert($music_settings, [
-            'event_id' => $event1Id,
-            'token' => $qrToken1,
-            'enabled' => 1,
-            'version' => 1
-        ]);
-
-        $sampleSongs = [
-            ['title' => 'September', 'artist' => 'Earth, Wind & Fire', 'status' => 'Approved'],
-            ['title' => 'Levitating', 'artist' => 'Dua Lipa', 'status' => 'Pending'],
-            ['title' => 'Mr. Brightside', 'artist' => 'The Killers', 'status' => 'Pending'],
-            ['title' => 'I Wanna Dance with Somebody', 'artist' => 'Whitney Houston', 'status' => 'Played'],
-            ['title' => 'Sir Duke', 'artist' => 'Stevie Wonder', 'status' => 'Approved'],
-            ['title' => 'Shut Up and Dance', 'artist' => 'WALK THE MOON', 'status' => 'Pending']
-        ];
-
-        foreach ($sampleSongs as $i => $s) {
-            self::insert($music_requests, [
-                'id' => self::uuid(),
-                'event_id' => $event1Id,
-                'submission_key' => 'seed_key_' . $i,
-                'title' => $s['title'],
-                'artist' => $s['artist'],
-                'status' => $s['status'],
-                'version' => 1,
-                'created_at' => gmdate('Y-m-d H:i:s', time() - (60 * (15 - $i))),
-                'updated_at' => self::now(),
-                'device_hash' => hash('sha256', 'guest_device_' . $i)
-            ]);
-        }
-
-        // 2. Northstar Academy • Spring Formal
-        $client2Id = self::uuid();
-        $event2Id = self::uuid();
-        $contract2Id = self::uuid();
-
-        self::insert($clients_table, [
-            'id' => $client2Id,
-            'name' => 'Taylor Example',
-            'email' => 'demo1@example.com',
-            'phone' => '555-0102',
-            'organization' => 'Northstar Academy'
-        ]);
-
-        $schoolBody = [
-            'name' => 'Northstar Academy • Spring Formal',
-            'type' => 'School dance',
-            'date' => $future2,
-            'status' => 'Tentative',
-            'venue' => 'Northstar Fieldhouse',
-            'address' => '450 Academy Way',
-            'startTime' => '19:00',
-            'endTime' => '23:00',
-            'setupTime' => '17:30',
-            'loadOutTime' => '23:45',
-            'amount' => 1850,
-            'subtotal' => 1850,
-            'discount' => 0,
-            'depositRequired' => 370,
-            'depositReceived' => 0,
-            'paid' => 0,
-            'package' => 'The Total Prom Experience',
-            'plannerStatus' => 'In progress',
-            'musicStatus' => 'Not started',
-            'contractStatus' => 'Sent',
-            'guests' => 350,
-            'notes' => 'Total Prom Experience package with UV Glow Party and atmospheric haze effect.',
-            'schoolPackage' => [
-                'catalogVersion' => '2026-11-14-school-2-3-4-hours',
-                'selection' => [
-                    'id' => 'prom',
-                    'guestCount' => 350,
-                    'additionalSound' => false,
-                    'extraSubwoofers' => 0,
-                    'booth' => 'Premium',
-                    'extraHalfHours' => 0,
-                    'lighting' => 'none',
-                    'bubbles' => false,
-                    'haze' => true,
-                    'bubblesApproval' => 'Pending',
-                    'hazeApproval' => 'Approved',
-                    'glow' => true,
-                    'additionalCharge' => 0,
-                    'chargeNote' => '',
-                    'extraTopPairs' => 0
-                ],
-                'package' => [
-                    'id' => 'prom',
-                    'name' => 'The Total Prom Experience',
-                    'price' => 1500,
-                    'hours' => 4,
-                    'features' => [
-                        'DJ Jesse B. as your prom DJ and MC',
-                        'A dedicated assistant',
-                        'Custom Song Request / Planning App',
-                        'Premium DJ booth',
-                        'Mocktail-hour sound with custom mix',
-                        'Premium event sound system with subwoofer(s)',
-                        'Advanced dance-floor lighting',
-                        'Up to 4 hours total coverage'
-                    ]
-                ],
-                'items' => [
-                    ['name' => 'The Total Prom Experience', 'quantity' => 1, 'unitPrice' => 1500, 'total' => 1500],
-                    ['name' => 'Ultra-Violet Glow Party', 'quantity' => 1, 'unitPrice' => 250, 'total' => 250],
-                    ['name' => 'Haze atmospheric effect', 'quantity' => 1, 'unitPrice' => 100, 'total' => 100, 'venueApproval' => 'Approved']
-                ],
-                'total' => 1850,
-                'coverageHours' => 4
-            ]
-        ];
-
-        self::insert($events_table, [
-            'id' => $event2Id,
-            'client_id' => $client2Id,
-            'body' => json_encode($schoolBody),
-            'version' => 1,
-            'created_at' => gmdate('Y-m-d H:i:s', strtotime('-4 days'))
-        ]);
-
-        $contractSnapshot2 = [
-            'signerName' => 'Taylor Example',
-            'signerEmail' => 'demo1@example.com',
-            'acceptance' => 'I agree to the terms of this contract and intend to sign it electronically on behalf of Northstar Academy.',
-            'disclosure' => 'Electronic signing is provided for your convenience. You may download a copy before and after signing.',
-            'event' => [
-                'name' => 'Northstar Academy • Spring Formal',
-                'type' => 'School dance',
-                'date' => $future2,
-                'venue' => 'Northstar Fieldhouse',
-                'package' => 'The Total Prom Experience'
-            ],
-            'financials' => [
-                'amount' => 1850,
-                'depositRequired' => 370,
-                'balanceDue' => 1850
-            ],
-            'terms' => "SCHOOL DANCE ENTERTAINMENT AGREEMENT\nThis agreement is made between DJ Jesse B and Northstar Academy for the Spring Formal.\n1. RETAINER & PAYMENT: A standard retainer of $370.00 reserves the event date on the DJ calendar. Remaining balance is due prior to the start of the event.\n2. CONTENT STANDARDS: All songs played will be clean radio edits appropriate for school functions.\n3. LOAD-IN & VENUE: School staff will ensure gymnasium/fieldhouse access 2 hours prior to scheduled start time."
-        ];
-
-        self::insert($contracts_table, [
-            'id' => $contract2Id,
-            'event_id' => $event2Id,
-            'revision' => 1,
-            'snapshot' => json_encode($contractSnapshot2),
-            'hash' => hash('sha256', $event2Id . ':contract-v1'),
-            'recipient_id' => $client2Id,
-            'status' => 'Issued',
-            'created_at' => gmdate('Y-m-d H:i:s', strtotime('-2 days'))
-        ]);
-
-        self::insert($followup_settings, [
-            'event_id' => $event2Id,
-            'body' => json_encode([
-                'enabled' => true,
-                'kind' => 'auto',
-                'afterDays' => 3,
-                'repeatDays' => 5,
-                'maxReminders' => 3,
-                'details' => 'Spring Formal retainer deposit and signed agreement'
-            ])
-        ]);
-
-        self::insert($followup_drafts, [
-            'id' => self::uuid(),
-            'event_id' => $event2Id,
-            'status' => 'Needs review',
-            'body' => json_encode([
-                'kind' => 'deposit',
-                'eventName' => 'Northstar Academy • Spring Formal',
-                'from' => 'djgourmet@me.com',
-                'to' => 'demo1@example.com',
-                'subject' => 'Northstar Academy Spring Formal — Contract & Retainer Reminder',
-                'body' => "Hi Taylor,\n\nI hope your week is going well! I wanted to follow up on the entertainment agreement for the Northstar Academy Spring Formal.\n\nYour date is currently on soft hold. To reserve the date on our master calendar, please review and electronically sign the contract and submit the retainer deposit when ready.\n\nLet me know if you or the committee have any questions about the sound layout or glow package!\n\nBest,\nDJ Jesse B"
-            ]),
-            'created_at' => gmdate('Y-m-d H:i:s', strtotime('-1 day'))
-        ]);
-
-        // 3. Morgan • 30th Birthday Celebration
-        $client3Id = self::uuid();
-        $event3Id = self::uuid();
-
-        self::insert($clients_table, [
-            'id' => $client3Id,
-            'name' => 'Morgan Demo',
-            'email' => 'demo2@example.com',
-            'phone' => '555-0103',
-            'organization' => ''
-        ]);
-
-        $privateBody = [
-            'name' => 'Morgan • 30th Birthday Celebration',
-            'type' => 'Private party',
-            'date' => $future3,
-            'status' => 'Inquiry',
-            'venue' => 'The Loft Downtown',
-            'address' => '720 4th Ave, Suite 300',
-            'startTime' => '20:00',
-            'endTime' => '00:00',
-            'setupTime' => '18:45',
-            'loadOutTime' => '00:45',
-            'amount' => 1200,
-            'subtotal' => 1200,
-            'discount' => 0,
-            'depositRequired' => 250,
-            'depositReceived' => 0,
-            'paid' => 0,
-            'package' => 'Private event à la carte services',
-            'plannerStatus' => 'Not started',
-            'musicStatus' => 'Not started',
-            'contractStatus' => 'Not sent',
-            'guests' => 60,
-            'notes' => '4 hours DJ & MC service with 8 wireless uplights.',
-            'privatePackage' => [
-                'catalogVersion' => '2026-11-private-v3',
-                'selection' => [
-                    'id' => 'private',
-                    'djHours' => 4,
-                    'guestCount' => 60,
-                    'lighting' => 'uplighting',
-                    'glow' => false,
-                    'bubbles' => false,
-                    'haze' => false,
-                    'additionalSound' => false,
-                    'extraSubwoofers' => 0
-                ],
-                'package' => [
-                    'id' => 'private',
-                    'name' => 'Private event à la carte services',
-                    'price' => 1200,
-                    'hours' => 4,
-                    'features' => [
-                        'DJ Jesse B. as your DJ and MC',
-                        'Premium sound system',
-                        'Basic lighting',
-                        'Custom DJ booth'
-                    ]
-                ],
-                'items' => [
-                    ['name' => 'DJ Jesse B. DJ and MC service', 'quantity' => 4, 'unitPrice' => 250, 'total' => 1000, 'description' => 'First four hours: 250 per hour.'],
-                    ['name' => 'Wireless uplighting', 'quantity' => 1, 'unitPrice' => 200, 'total' => 200]
-                ],
-                'total' => 1200,
-                'coverageHours' => 4
-            ]
-        ];
-
-        self::insert($events_table, [
-            'id' => $event3Id,
-            'client_id' => $client3Id,
-            'body' => json_encode($privateBody),
-            'version' => 1,
-            'created_at' => gmdate('Y-m-d H:i:s', strtotime('-1 day'))
-        ]);
-
-        // 4. Sample Booking Requests
-        self::insert($requests_table, [
-            'id' => self::uuid(),
-            'submission_key' => 'sub_key_' . self::uuid(),
-            'event_id' => null,
-            'state' => 'Pending',
-            'version' => 1,
-            'body' => json_encode([
-                'name' => 'Sarah & Liam Wedding',
-                'clientName' => 'Sarah Jenkins',
-                'type' => 'Wedding',
-                'date' => gmdate('Y-m-d', strtotime('+70 days')),
-                'venue' => 'Lakeside Pavilion',
-                'email' => 'sarah.jenkins@example.com',
-                'phone' => '555-0144',
-                'guests' => 150,
-                'ceremony' => true,
-                'cocktail' => true,
-                'notes' => 'Looking for ceremony and reception DJ coverage with uplighting.',
-                'quote' => [
+                'depositReceived' => 550,
+                'paid' => 550,
+                'package' => 'The Full Wedding Experience',
+                'plannerStatus' => 'Submitted for review',
+                'musicStatus' => 'In progress',
+                'contractStatus' => 'Signed',
+                'guests' => 140,
+                'notes' => 'Full wedding experience package with ceremony, cocktail hour, and wireless uplighting.',
+                'weddingPackage' => [
                     'catalogVersion' => '2026-11-11',
                     'selection' => [
                         'id' => 'full',
-                        'guestCount' => 150,
+                        'guestCount' => 140,
                         'additionalSound' => false,
                         'extraSubwoofers' => 0,
                         'booth' => 'White',
                         'extraHalfHours' => 0,
-                        'lighting' => 'none',
+                        'lighting' => 'uplighting',
                         'bubbles' => false,
                         'haze' => false,
                         'bubblesApproval' => 'Pending',
@@ -1270,90 +856,567 @@ class DJ_Database {
                             'A dedicated assistant',
                             'Wedding Planning App',
                             'Your choice of white or black DJ booth',
-                            'Ceremony sound with wireless microphones',
-                            'Cocktail-hour sound with custom mix',
+                            'Ceremony sound with wireless microphones — portable and battery-operated',
+                            'Cocktail-hour sound with custom mix — separate dedicated sound system',
                             'Premium reception sound system with wireless microphones',
                             'Advanced dance-floor lighting',
                             'Up to 5.5 hours total wedding coverage'
                         ]
                     ],
                     'items' => [
-                        ['name' => 'The Full Wedding Experience', 'quantity' => 1, 'unitPrice' => 2500, 'total' => 2500]
+                        ['name' => 'The Full Wedding Experience', 'quantity' => 1, 'unitPrice' => 2500, 'total' => 2500],
+                        ['name' => 'Wireless uplighting', 'quantity' => 1, 'unitPrice' => 250, 'total' => 250, 'description' => '8 wireless uplights']
                     ],
-                    'total' => 2500,
+                    'total' => 2750,
                     'coverageHours' => 5.5,
                     'ceremonyCondition' => 'Included ceremony coverage requires the ceremony to be at the same location as the reception.',
                     'cocktailIncluded' => true,
                     'soundCapacityNotice' => '',
                     'soundReviewRequired' => false
                 ]
-            ]),
-            'created_at' => gmdate('Y-m-d H:i:s', strtotime('-2 days'))
-        ]);
+            ];
 
-        self::insert($requests_table, [
-            'id' => self::uuid(),
-            'submission_key' => 'sub_key_' . self::uuid(),
-            'event_id' => null,
-            'state' => 'Pending',
-            'version' => 1,
-            'body' => json_encode([
-                'name' => 'Apex Annual Awards Gala',
-                'clientName' => 'David Miller',
-                'type' => 'Corporate',
-                'date' => gmdate('Y-m-d', strtotime('+110 days')),
-                'venue' => 'Grand Ballroom',
-                'email' => 'dmiller@apextech.example.com',
-                'phone' => '555-0199',
-                'guests' => 200,
-                'ceremony' => false,
-                'cocktail' => false,
-                'notes' => 'Corporate gala with dinner background music followed by full dance floor.',
-                'quote' => [
+            self::insert($events_table, [
+                'id' => $event1Id,
+                'client_id' => $client1Id,
+                'body' => json_encode($weddingBody),
+                'version' => 1,
+                'created_at' => gmdate('Y-m-d H:i:s', strtotime('-10 days'))
+            ]);
+
+            $contractSnapshot1 = [
+                'signerName' => 'Avery Example',
+                'signerEmail' => 'client@example.com',
+                'acceptance' => 'I agree to the terms of this contract and intend to sign it electronically.',
+                'disclosure' => 'Electronic signing is provided for your convenience. You may download a copy before and after signing.',
+                'event' => [
+                    'name' => 'Avery & Jordan • Wedding',
+                    'type' => 'Wedding',
+                    'date' => $future1,
+                    'venue' => 'Willow House',
+                    'package' => 'The Full Wedding Experience'
+                ],
+                'financials' => [
+                    'amount' => 2750,
+                    'depositRequired' => 550,
+                    'balanceDue' => 2200
+                ],
+                'terms' => "EVENT ENTERTAINMENT SERVICES AGREEMENT\nThis agreement is made between DJ Jesse B and Avery Example for the event details and fee specified above.\n1. RETAINER & PAYMENT: A standard upfront non-refundable retainer of $550.00 reserves the event date. The remaining balance of $2,200.00 is due 14 days prior to the event date.\n2. PERFORMANCE & TIMING: DJ Jesse B and assistant will arrive at Willow House 90 minutes prior to scheduled start time for sound check and setup.\n3. CANCELLATION: Written notice is required for rescheduling or cancellations.\n4. VENUE & SOUND: Client ensures adequate power and safe operating space for all sound reinforcement and lighting equipment."
+            ];
+
+            self::insert($contracts_table, [
+                'id' => $contract1Id,
+                'event_id' => $event1Id,
+                'revision' => 1,
+                'snapshot' => json_encode($contractSnapshot1),
+                'hash' => $contractHash1,
+                'recipient_id' => $client1Id,
+                'status' => 'Signed',
+                'created_at' => gmdate('Y-m-d H:i:s', strtotime('-7 days'))
+            ]);
+
+            self::insert($signatures_table, [
+                'contract_id' => $contract1Id,
+                'body' => json_encode([
+                    'signatureText' => 'Avery Example',
+                    'signerRole' => 'Client / Couple',
+                    'accepted' => true,
+                    'email' => 'client@example.com',
+                    'signedAt' => gmdate('Y-m-d H:i:s', strtotime('-5 days')),
+                    'contractHash' => $contractHash1
+                ])
+            ]);
+
+            self::insert($invoices_table, [
+                'id' => $invoice1Id,
+                'event_id' => $event1Id,
+                'kind' => 'retainer',
+                'payer' => 'client@example.com',
+                'amount' => 55000,
+                'status' => 'paid',
+                'url' => 'https://checkout.stripe.com/pay/cs_test_demo_retainer_avery',
+                'number' => 'cs_test_demo_retainer_avery',
+                'body' => json_encode([
+                    'id' => 'cs_test_demo_retainer_avery',
+                    'payment_status' => 'paid',
+                    'amount_total' => 55000,
+                    'currency' => 'usd'
+                ]),
+                'created_at' => gmdate('Y-m-d H:i:s', strtotime('-5 days'))
+            ]);
+
+            self::insert($receipts_table, [
+                'payment_id' => 'pi_test_demo_payment_avery_550',
+                'invoice_id' => $invoice1Id,
+                'amount' => 55000,
+                'refunded' => 0,
+                'disputed' => 0,
+                'created_at' => gmdate('Y-m-d H:i:s', strtotime('-5 days'))
+            ]);
+
+            $portalPlan1 = [
+                'answers' => [
+                    'couple' => 'Avery & Jordan',
+                    'contacts' => 'Jane Smith - Wedding Coordinator (555-0192)',
+                    'announcements' => 'Grand entrance at 19:00, Champagne toast at 19:15, Cake cutting at 21:00',
+                    'logistics' => 'Load-in at loading ramp adjacent to garden courtyard. Power drop available at DJ booth location.'
+                ],
+                'wedding' => [
+                    'values' => [
+                        'couple' => 'Avery & Jordan',
+                        'date' => $future1,
+                        'guest_count' => 140,
+                        'venue' => 'Willow House',
+                        'address' => '100 Main Street'
+                    ],
+                    'moments' => [
+                        'ceremony' => [
+                            'enabled' => true,
+                            'time' => '17:00',
+                            'timeTbd' => false,
+                            'music' => 'Instrumental indie & acoustic covers',
+                            'notes' => 'Microphone for officiant and reader',
+                            'details' => [
+                                'processional' => "Canon in D - Acoustic Guitar (Bridal Party)\nCan't Help Falling in Love - Kina Grannis (Bride)",
+                                'recessional' => 'Signed, Sealed, Delivered - Stevie Wonder',
+                                'cue_contact' => 'Jane Smith (Coordinator) 555-0192'
+                            ]
+                        ],
+                        'cocktail' => [
+                            'enabled' => true,
+                            'time' => '18:00',
+                            'timeTbd' => false,
+                            'music' => 'Upbeat soul, classic Motown, and warm acoustic indie',
+                            'notes' => 'Courtyard patio sound setup',
+                            'details' => ['style' => 'Warm, soulful & upbeat']
+                        ]
+                    ]
+                ],
+                'mustPlay' => "Earth, Wind & Fire - September\nStevie Wonder - Signed, Sealed, Delivered\nABBA - Dancing Queen\nWhitney Houston - I Wanna Dance with Somebody\nBruno Mars - 24K Magic",
+                'doNotPlay' => "Chicken Dance\nMacarena\nCha Cha Slide\nCotton Eye Joe",
+                'playlist' => 'https://open.spotify.com/playlist/sample-wedding-favorites',
+                'timeline' => [
+                    ['time' => '17:00', 'activity' => 'Guest Arrival & Prelude', 'notes' => 'Acoustic / instrumental playlist'],
+                    ['time' => '17:30', 'activity' => 'Ceremony Processional & Exchange', 'notes' => 'Handheld wireless mic for vows'],
+                    ['time' => '18:00', 'activity' => 'Cocktail Hour in Courtyard', 'notes' => 'Soul and Motown groove'],
+                    ['time' => '19:00', 'activity' => 'Grand Entrance & Welcome Toast', 'notes' => 'Couple entrance song: 24K Magic'],
+                    ['time' => '19:30', 'activity' => 'Dinner Service', 'notes' => 'Acoustic & jazz background music'],
+                    ['time' => '20:30', 'activity' => 'First Dance & Special Dances', 'notes' => 'First dance: You Are The Best Thing - Ray LaMontagne'],
+                    ['time' => '21:00', 'activity' => 'Open Dance Floor Party', 'notes' => 'High energy party classics, funk, and 2000s throwbacks'],
+                    ['time' => '22:45', 'activity' => 'Last Dance & Sparkler Send-off', 'notes' => 'Last dance: Don\'t Stop Believin\' - Journey']
+                ],
+                'submitted' => true,
+                'savedAt' => gmdate('Y-m-d H:i:s', strtotime('-2 days')),
+                'version' => 1
+            ];
+
+            self::insert($plans_table, [
+                'event_id' => $event1Id,
+                'body' => json_encode($portalPlan1),
+                'version' => 1
+            ]);
+
+            $qrToken1 = hash('sha256', $event1Id . ':music-token');
+            self::insert($music_settings, [
+                'event_id' => $event1Id,
+                'token' => $qrToken1,
+                'enabled' => 1,
+                'version' => 1
+            ]);
+
+            $sampleSongs = [
+                ['title' => 'September', 'artist' => 'Earth, Wind & Fire', 'status' => 'Approved'],
+                ['title' => 'Levitating', 'artist' => 'Dua Lipa', 'status' => 'Pending'],
+                ['title' => 'Mr. Brightside', 'artist' => 'The Killers', 'status' => 'Pending'],
+                ['title' => 'I Wanna Dance with Somebody', 'artist' => 'Whitney Houston', 'status' => 'Played'],
+                ['title' => 'Sir Duke', 'artist' => 'Stevie Wonder', 'status' => 'Approved'],
+                ['title' => 'Shut Up and Dance', 'artist' => 'WALK THE MOON', 'status' => 'Pending']
+            ];
+
+            foreach ($sampleSongs as $i => $s) {
+                self::insert($music_requests, [
+                    'id' => self::uuid(),
+                    'event_id' => $event1Id,
+                    'submission_key' => 'seed_key_' . $i,
+                    'title' => $s['title'],
+                    'artist' => $s['artist'],
+                    'status' => $s['status'],
+                    'version' => 1,
+                    'created_at' => gmdate('Y-m-d H:i:s', time() - (60 * (15 - $i))),
+                    'updated_at' => self::now(),
+                    'device_hash' => hash('sha256', 'guest_device_' . $i)
+                ]);
+            }
+            self::mark_demo_fixture('events', 'wedding', $event1Id);
+        }
+
+        if (!self::demo_fixture_exists('events', 'school', 'Northstar Academy • Spring Formal')) {
+            // 2. Northstar Academy • Spring Formal
+            $client2Id = self::uuid();
+            $event2Id = self::uuid();
+            $contract2Id = self::uuid();
+
+            self::insert($clients_table, [
+                'id' => $client2Id,
+                'name' => 'Taylor Example',
+                'email' => 'demo1@example.com',
+                'phone' => '555-0102',
+                'organization' => 'Northstar Academy'
+            ]);
+
+            $schoolBody = [
+                'name' => 'Northstar Academy • Spring Formal',
+                'type' => 'School dance',
+                'date' => $future2,
+                'status' => 'Tentative',
+                'venue' => 'Northstar Fieldhouse',
+                'address' => '450 Academy Way',
+                'startTime' => '19:00',
+                'endTime' => '23:00',
+                'setupTime' => '17:30',
+                'loadOutTime' => '23:45',
+                'amount' => 1850,
+                'subtotal' => 1850,
+                'discount' => 0,
+                'depositRequired' => 370,
+                'depositReceived' => 0,
+                'paid' => 0,
+                'package' => 'The Total Prom Experience',
+                'plannerStatus' => 'In progress',
+                'musicStatus' => 'Not started',
+                'contractStatus' => 'Sent',
+                'guests' => 350,
+                'notes' => 'Total Prom Experience package with UV Glow Party and atmospheric haze effect.',
+                'schoolPackage' => [
+                    'catalogVersion' => '2026-11-14-school-2-3-4-hours',
+                    'selection' => [
+                        'id' => 'prom',
+                        'guestCount' => 350,
+                        'additionalSound' => false,
+                        'extraSubwoofers' => 0,
+                        'booth' => 'Premium',
+                        'extraHalfHours' => 0,
+                        'lighting' => 'none',
+                        'bubbles' => false,
+                        'haze' => true,
+                        'bubblesApproval' => 'Pending',
+                        'hazeApproval' => 'Approved',
+                        'glow' => true,
+                        'additionalCharge' => 0,
+                        'chargeNote' => '',
+                        'extraTopPairs' => 0
+                    ],
+                    'package' => [
+                        'id' => 'prom',
+                        'name' => 'The Total Prom Experience',
+                        'price' => 1500,
+                        'hours' => 4,
+                        'features' => [
+                            'DJ Jesse B. as your prom DJ and MC',
+                            'A dedicated assistant',
+                            'Custom Song Request / Planning App',
+                            'Premium DJ booth',
+                            'Mocktail-hour sound with custom mix',
+                            'Premium event sound system with subwoofer(s)',
+                            'Advanced dance-floor lighting',
+                            'Up to 4 hours total coverage'
+                        ]
+                    ],
+                    'items' => [
+                        ['name' => 'The Total Prom Experience', 'quantity' => 1, 'unitPrice' => 1500, 'total' => 1500],
+                        ['name' => 'Ultra-Violet Glow Party', 'quantity' => 1, 'unitPrice' => 250, 'total' => 250],
+                        ['name' => 'Haze atmospheric effect', 'quantity' => 1, 'unitPrice' => 100, 'total' => 100, 'venueApproval' => 'Approved']
+                    ],
+                    'total' => 1850,
+                    'coverageHours' => 4
+                ]
+            ];
+
+            self::insert($events_table, [
+                'id' => $event2Id,
+                'client_id' => $client2Id,
+                'body' => json_encode($schoolBody),
+                'version' => 1,
+                'created_at' => gmdate('Y-m-d H:i:s', strtotime('-4 days'))
+            ]);
+
+            $contractSnapshot2 = [
+                'signerName' => 'Taylor Example',
+                'signerEmail' => 'demo1@example.com',
+                'acceptance' => 'I agree to the terms of this contract and intend to sign it electronically on behalf of Northstar Academy.',
+                'disclosure' => 'Electronic signing is provided for your convenience. You may download a copy before and after signing.',
+                'event' => [
+                    'name' => 'Northstar Academy • Spring Formal',
+                    'type' => 'School dance',
+                    'date' => $future2,
+                    'venue' => 'Northstar Fieldhouse',
+                    'package' => 'The Total Prom Experience'
+                ],
+                'financials' => [
+                    'amount' => 1850,
+                    'depositRequired' => 370,
+                    'balanceDue' => 1850
+                ],
+                'terms' => "SCHOOL DANCE ENTERTAINMENT AGREEMENT\nThis agreement is made between DJ Jesse B and Northstar Academy for the Spring Formal.\n1. RETAINER & PAYMENT: A standard retainer of $370.00 reserves the event date on the DJ calendar. Remaining balance is due prior to the start of the event.\n2. CONTENT STANDARDS: All songs played will be clean radio edits appropriate for school functions.\n3. LOAD-IN & VENUE: School staff will ensure gymnasium/fieldhouse access 2 hours prior to scheduled start time."
+            ];
+
+            self::insert($contracts_table, [
+                'id' => $contract2Id,
+                'event_id' => $event2Id,
+                'revision' => 1,
+                'snapshot' => json_encode($contractSnapshot2),
+                'hash' => hash('sha256', $event2Id . ':contract-v1'),
+                'recipient_id' => $client2Id,
+                'status' => 'Issued',
+                'created_at' => gmdate('Y-m-d H:i:s', strtotime('-2 days'))
+            ]);
+
+            self::insert($followup_settings, [
+                'event_id' => $event2Id,
+                'body' => json_encode([
+                    'enabled' => true,
+                    'kind' => 'auto',
+                    'afterDays' => 3,
+                    'repeatDays' => 5,
+                    'maxReminders' => 3,
+                    'details' => 'Spring Formal retainer deposit and signed agreement'
+                ])
+            ]);
+
+            self::insert($followup_drafts, [
+                'id' => self::uuid(),
+                'event_id' => $event2Id,
+                'status' => 'Needs review',
+                'body' => json_encode([
+                    'kind' => 'deposit',
+                    'eventName' => 'Northstar Academy • Spring Formal',
+                    'from' => 'djgourmet@me.com',
+                    'to' => 'demo1@example.com',
+                    'subject' => 'Northstar Academy Spring Formal — Contract & Retainer Reminder',
+                    'body' => "Hi Taylor,\n\nI hope your week is going well! I wanted to follow up on the entertainment agreement for the Northstar Academy Spring Formal.\n\nYour date is currently on soft hold. To reserve the date on our master calendar, please review and electronically sign the contract and submit the retainer deposit when ready.\n\nLet me know if you or the committee have any questions about the sound layout or glow package!\n\nBest,\nDJ Jesse B"
+                ]),
+                'created_at' => gmdate('Y-m-d H:i:s', strtotime('-1 day'))
+            ]);
+            self::mark_demo_fixture('events', 'school', $event2Id);
+        }
+
+        if (!self::demo_fixture_exists('events', 'private', 'Morgan • 30th Birthday Celebration')) {
+            // 3. Morgan • 30th Birthday Celebration
+            $client3Id = self::uuid();
+            $event3Id = self::uuid();
+
+            self::insert($clients_table, [
+                'id' => $client3Id,
+                'name' => 'Morgan Demo',
+                'email' => 'demo2@example.com',
+                'phone' => '555-0103',
+                'organization' => ''
+            ]);
+
+            $privateBody = [
+                'name' => 'Morgan • 30th Birthday Celebration',
+                'type' => 'Private party',
+                'date' => $future3,
+                'status' => 'Inquiry',
+                'venue' => 'The Loft Downtown',
+                'address' => '720 4th Ave, Suite 300',
+                'startTime' => '20:00',
+                'endTime' => '00:00',
+                'setupTime' => '18:45',
+                'loadOutTime' => '00:45',
+                'amount' => 1200,
+                'subtotal' => 1200,
+                'discount' => 0,
+                'depositRequired' => 250,
+                'depositReceived' => 0,
+                'paid' => 0,
+                'package' => 'Private event à la carte services',
+                'plannerStatus' => 'Not started',
+                'musicStatus' => 'Not started',
+                'contractStatus' => 'Not sent',
+                'guests' => 60,
+                'notes' => '4 hours DJ & MC service with 8 wireless uplights.',
+                'privatePackage' => [
                     'catalogVersion' => '2026-11-private-v3',
                     'selection' => [
-                        'id' => 'corporate',
-                        'guestCount' => 200,
-                        'djHours' => 5,
-                        'lighting' => 'none',
+                        'id' => 'private',
+                        'djHours' => 4,
+                        'guestCount' => 60,
+                        'lighting' => 'uplighting',
                         'glow' => false,
                         'bubbles' => false,
                         'haze' => false,
                         'additionalSound' => false,
-                        'extraSubwoofers' => 0,
-                        'technician' => 0,
-                        'microphones' => 0,
-                        'pa' => 0,
-                        'projector' => 0
+                        'extraSubwoofers' => 0
                     ],
                     'package' => [
-                        'id' => 'corporate',
-                        'name' => 'Corporate event à la carte services',
-                        'price' => 2200,
-                        'hours' => 5,
+                        'id' => 'private',
+                        'name' => 'Private event à la carte services',
+                        'price' => 1200,
+                        'hours' => 4,
                         'features' => [
                             'DJ Jesse B. as your DJ and MC',
-                            'Dedicated assistant',
                             'Premium sound system',
                             'Basic lighting',
                             'Custom DJ booth'
                         ]
                     ],
                     'items' => [
-                        ['name' => 'DJ Jesse B. DJ and MC service', 'quantity' => 4, 'unitPrice' => 300, 'total' => 1200, 'description' => 'First four hours: 300 per hour.'],
-                        ['name' => 'DJ coverage beyond four hours', 'quantity' => 2, 'unitPrice' => 175, 'total' => 350, 'description' => '$175 per additional half-hour'],
-                        ['name' => 'Wireless uplighting', 'quantity' => 1, 'unitPrice' => 250, 'total' => 250]
+                        ['name' => 'DJ Jesse B. DJ and MC service', 'quantity' => 4, 'unitPrice' => 250, 'total' => 1000, 'description' => 'First four hours: 250 per hour.'],
+                        ['name' => 'Wireless uplighting', 'quantity' => 1, 'unitPrice' => 200, 'total' => 200]
                     ],
-                    'total' => 2200,
-                    'coverageHours' => 5,
-                    'soundCapacityNotice' => ''
+                    'total' => 1200,
+                    'coverageHours' => 4
                 ]
-            ]),
-            'created_at' => gmdate('Y-m-d H:i:s', strtotime('-1 day'))
-        ]);
+            ];
 
-        self::$tracking_demo_data = false;
-        self::set_meta('seeded', '1');
+            self::insert($events_table, [
+                'id' => $event3Id,
+                'client_id' => $client3Id,
+                'body' => json_encode($privateBody),
+                'version' => 1,
+                'created_at' => gmdate('Y-m-d H:i:s', strtotime('-1 day'))
+            ]);
+            self::mark_demo_fixture('events', 'private', $event3Id);
+        }
+
+        if (!self::demo_fixture_exists('booking_requests', 'wedding-inquiry', 'Sarah & Liam Wedding')) {
+            $requestId = self::uuid();
+            self::insert($requests_table, [
+                'id' => $requestId,
+                'submission_key' => 'sub_key_' . self::uuid(),
+                'event_id' => null,
+                'state' => 'Pending',
+                'version' => 1,
+                'body' => json_encode([
+                    'name' => 'Sarah & Liam Wedding',
+                    'clientName' => 'Sarah Jenkins',
+                    'type' => 'Wedding',
+                    'date' => gmdate('Y-m-d', strtotime('+70 days')),
+                    'venue' => 'Lakeside Pavilion',
+                    'email' => 'sarah.jenkins@example.com',
+                    'phone' => '555-0144',
+                    'guests' => 150,
+                    'ceremony' => true,
+                    'cocktail' => true,
+                    'notes' => 'Looking for ceremony and reception DJ coverage with uplighting.',
+                    'quote' => [
+                        'catalogVersion' => '2026-11-11',
+                        'selection' => [
+                            'id' => 'full',
+                            'guestCount' => 150,
+                            'additionalSound' => false,
+                            'extraSubwoofers' => 0,
+                            'booth' => 'White',
+                            'extraHalfHours' => 0,
+                            'lighting' => 'none',
+                            'bubbles' => false,
+                            'haze' => false,
+                            'bubblesApproval' => 'Pending',
+                            'hazeApproval' => 'Pending',
+                            'additionalCharge' => 0,
+                            'chargeNote' => '',
+                            'extraTopPairs' => 0
+                        ],
+                        'package' => [
+                            'id' => 'full',
+                            'name' => 'The Full Wedding Experience',
+                            'price' => 2500,
+                            'hours' => 5.5,
+                            'ceremony' => true,
+                            'cocktail' => true,
+                            'features' => [
+                                'DJ Jesse B. as your reception DJ and MC',
+                                'A dedicated assistant',
+                                'Wedding Planning App',
+                                'Your choice of white or black DJ booth',
+                                'Ceremony sound with wireless microphones',
+                                'Cocktail-hour sound with custom mix',
+                                'Premium reception sound system with wireless microphones',
+                                'Advanced dance-floor lighting',
+                                'Up to 5.5 hours total wedding coverage'
+                            ]
+                        ],
+                        'items' => [
+                            ['name' => 'The Full Wedding Experience', 'quantity' => 1, 'unitPrice' => 2500, 'total' => 2500]
+                        ],
+                        'total' => 2500,
+                        'coverageHours' => 5.5,
+                        'ceremonyCondition' => 'Included ceremony coverage requires the ceremony to be at the same location as the reception.',
+                        'cocktailIncluded' => true,
+                        'soundCapacityNotice' => '',
+                        'soundReviewRequired' => false
+                    ]
+                ]),
+                'created_at' => gmdate('Y-m-d H:i:s', strtotime('-2 days'))
+            ]);
+            self::mark_demo_fixture('booking_requests', 'wedding-inquiry', $requestId);
+        }
+
+        if (!self::demo_fixture_exists('booking_requests', 'corporate-inquiry', 'Apex Annual Awards Gala')) {
+            $requestId = self::uuid();
+            self::insert($requests_table, [
+                'id' => $requestId,
+                'submission_key' => 'sub_key_' . self::uuid(),
+                'event_id' => null,
+                'state' => 'Pending',
+                'version' => 1,
+                'body' => json_encode([
+                    'name' => 'Apex Annual Awards Gala',
+                    'clientName' => 'David Miller',
+                    'type' => 'Corporate',
+                    'date' => gmdate('Y-m-d', strtotime('+110 days')),
+                    'venue' => 'Grand Ballroom',
+                    'email' => 'dmiller@apextech.example.com',
+                    'phone' => '555-0199',
+                    'guests' => 200,
+                    'ceremony' => false,
+                    'cocktail' => false,
+                    'notes' => 'Corporate gala with dinner background music followed by full dance floor.',
+                    'quote' => [
+                        'catalogVersion' => '2026-11-private-v3',
+                        'selection' => [
+                            'id' => 'corporate',
+                            'guestCount' => 200,
+                            'djHours' => 5,
+                            'lighting' => 'none',
+                            'glow' => false,
+                            'bubbles' => false,
+                            'haze' => false,
+                            'additionalSound' => false,
+                            'extraSubwoofers' => 0,
+                            'technician' => 0,
+                            'microphones' => 0,
+                            'pa' => 0,
+                            'projector' => 0
+                        ],
+                        'package' => [
+                            'id' => 'corporate',
+                            'name' => 'Corporate event à la carte services',
+                            'price' => 2200,
+                            'hours' => 5,
+                            'features' => [
+                                'DJ Jesse B. as your DJ and MC',
+                                'Dedicated assistant',
+                                'Premium sound system',
+                                'Basic lighting',
+                                'Custom DJ booth'
+                            ]
+                        ],
+                        'items' => [
+                            ['name' => 'DJ Jesse B. DJ and MC service', 'quantity' => 4, 'unitPrice' => 300, 'total' => 1200, 'description' => 'First four hours: 300 per hour.'],
+                            ['name' => 'DJ coverage beyond four hours', 'quantity' => 2, 'unitPrice' => 175, 'total' => 350, 'description' => '$175 per additional half-hour'],
+                            ['name' => 'Wireless uplighting', 'quantity' => 1, 'unitPrice' => 250, 'total' => 250]
+                        ],
+                        'total' => 2200,
+                        'coverageHours' => 5,
+                        'soundCapacityNotice' => ''
+                    ]
+                ]),
+                'created_at' => gmdate('Y-m-d H:i:s', strtotime('-1 day'))
+            ]);
+            self::mark_demo_fixture('booking_requests', 'corporate-inquiry', $requestId);
+        }
     }
 
     public static function get_event(string $id, bool $includeCloseouts = false): ?array {
