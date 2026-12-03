@@ -2125,9 +2125,12 @@ function synthesize_quote(array $body): array {
         $firstHours = min(4, $hours);
         $extraHours = max(0, $hours - 4);
         $items = [];
-        if ($firstHours > 0) $items[] = ['name' => 'DJ Jesse B. DJ and MC service', 'quantity' => $firstHours, 'unitPrice' => $privateEvent ? 200 : 300, 'total' => $firstHours * ($privateEvent ? 200 : 300)];
-        if ($privateEvent && $extraHours > 0) $items[] = ['name' => 'Additional DJ time booked in advance', 'quantity' => $extraHours * 2, 'unitPrice' => 150, 'total' => $extraHours * 300];
-        if (!$privateEvent && !$items) $items[] = ['name' => 'DJ Jesse B. DJ and MC service', 'quantity' => 4, 'unitPrice' => round($total / 4, 2), 'total' => $total];
+        if ($privateEvent) {
+            if ($firstHours > 0) $items[] = ['name' => 'DJ Jesse B. DJ and MC service', 'quantity' => $firstHours, 'unitPrice' => 200, 'total' => $firstHours * 200];
+            if ($extraHours > 0) $items[] = ['name' => 'Additional DJ time booked in advance', 'quantity' => $extraHours * 2, 'unitPrice' => 150, 'total' => $extraHours * 300];
+        } else {
+            $items[] = ['name' => 'DJ Jesse B. DJ and MC service', 'quantity' => 4, 'unitPrice' => round($total / 4, 2), 'total' => $total];
+        }
         return [
             'catalogVersion' => $privateEvent ? '2026-12-private-v10' : '2026-11-private-v3',
             'selection' => [
