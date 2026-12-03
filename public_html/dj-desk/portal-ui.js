@@ -78,6 +78,39 @@ export function portalUI({api,app,head,esc,field,area,money,date,message,onLogin
    `<li${key===stage?' aria-current="step"':''}><span aria-hidden="true">${index<current?'✓':index+1}</span><strong>${label}</strong><small>${index<current?'Complete':index===current?'Current step':'Upcoming'}</small></li>`).join('')}</ol>`;
  }
 
+ function contactMessageMarkup(event){
+  return `<section class="card portal-message" aria-labelledby="portalMessageTitle">
+   <h2 id="portalMessageTitle">Message Jesse</h2>
+   <p>Have a question about this event? Send Jesse a message here. He can reply to your account email.</p>
+   <form data-portal-message-form>
+    <label for="portalMessageBody">Your message</label>
+    <textarea id="portalMessageBody" name="message" rows="5" maxlength="4000" required placeholder="Write your message here…"></textarea>
+    <div class="actions"><button type="submit">Send message</button><small data-portal-message-status role="status" aria-live="polite"></small></div>
+   </form>
+  </section>`;
+ }
+ function bindContactMessage(event){
+  const form=app.querySelector('[data-portal-message-form]');
+  if(!form)return;
+  const button=form.querySelector('button[type="submit"]');
+  const status=form.querySelector('[data-portal-message-status]');
+  form.onsubmit=async e=>{
+   e.preventDefault();
+   const body=form.elements.message.value.trim();
+   if(!body)return;
+   button.disabled=true;
+   status.textContent='Sending your message…';
+   try{
+    await api('portal/events/'+event.id+'/message','POST',{message:body});
+    form.reset();
+    status.textContent='Message sent to Jesse by email.';
+   }catch(err){
+    status.textContent=err.message||'Your message could not be sent. Please try again.';
+   }finally{
+    button.disabled=false;
+   }
+  };
+ }
  async function bookingStep(event, signedNow) {
   const step=event.bookingStep;
   const contractOnly=event.accessMode==='contract';
@@ -93,7 +126,9 @@ export function portalUI({api,app,head,esc,field,area,money,date,message,onLogin
     <details><summary>Pay by check, money order, or cash</summary><p>Contact DJ Jesse B to arrange delivery or in-person payment. Your planner opens once Jesse confirms receipt.</p></details>
     <div class="actions"><button type="button" class="secondary" data-retainer-refresh>Check payment status</button><small data-retainer-status role="status"></small></div>
    </section>`:`<p>${contractOnly?(step.signed?'You can download the signed contract below.':'The primary contact manages the retainer and planner.'):event.type==='School dance'?'Review the agreement below. After signing, you can prepare an invoice for your school business office and start planning.':'Review the agreement below. After it’s signed, you’ll continue to your next booking step.'}</p>`}
+   ${contactMessageMarkup(event)}
    <div data-portal-anchor hidden></div>`;
+  bindContactMessage(event);
   const heading=app.querySelector('[data-booking-step-heading]');
   heading.focus();
   const panel=app.querySelector('.booking-retainer');
@@ -192,7 +227,7 @@ const prefix=(admin?'admin':'portal')+'/events/'+id;const {event:e,fields,musicR
   <p><strong>One bite at a time!</strong> Your wedding planner doesn't need to be completed in one sitting. Take your time, enjoy the process, and remember that I'm here to help you every step of the way.</p>
   <a class="button secondary" href="../faq/#how-do-you-eat-an-elephant" target="_blank" rel="noopener">Read My Planning Advice (opens in a new tab)</a>
   <p><em>— DJ Jesse B.</em></p>
- </section>`:''}<form id="clientPlan"><section class="card"><h2>Event details</h2><div class="grid">${Object.entries(fields).map(([k,label])=>area(esc(label),'answer_'+k,answers[k]||'')).join('')}</div></section><section class="card"><h2>Music preferences</h2><div class="grid">${area('Must-play songs & special requests','mustPlay',p.mustPlay)}${area('Do-not-play songs & artists','doNotPlay',p.doNotPlay)}${field('Playlist link (HTTPS)','playlist',p.playlist,'url')}</div></section><section class="card"><h2>Event timeline</h2><p>Use local event times. Add up to 50 moments; order them as you want them to appear.</p><div id="moments"></div><button class="secondary" id="addMoment" type="button">＋ Add a moment</button></section><div class="actions"><button type="submit" name="draft">Save draft</button><button class="secondary" type="submit" name="submit">Submit for DJ review</button><small id="planState">${p.version?'Saved planner'+(p.savedAt?' · Last saved '+new Date(p.savedAt).toLocaleString():''):'No draft saved yet'}</small></div></form><details class="card client-plan-tools">
+ </section>`:''}${admin?'':contactMessageMarkup(e)}<form id="clientPlan"><section class="card"><h2>Event details</h2><div class="grid">${Object.entries(fields).map(([k,label])=>area(esc(label),'answer_'+k,answers[k]||'')).join('')}</div></section><section class="card"><h2>Music preferences</h2><div class="grid">${area('Must-play songs & special requests','mustPlay',p.mustPlay)}${area('Do-not-play songs & artists','doNotPlay',p.doNotPlay)}${field('Playlist link (HTTPS)','playlist',p.playlist,'url')}</div></section><section class="card"><h2>Event timeline</h2><p>Use local event times. Add up to 50 moments; order them as you want them to appear.</p><div id="moments"></div><button class="secondary" id="addMoment" type="button">＋ Add a moment</button></section><div class="actions"><button type="submit" name="draft">Save draft</button><button class="secondary" type="submit" name="submit">Submit for DJ review</button><small id="planState">${p.version?'Saved planner'+(p.savedAt?' · Last saved '+new Date(p.savedAt).toLocaleString():''):'No draft saved yet'}</small></div></form><details class="card client-plan-tools">
   <summary>Booking tools <small>Contract, payments, services &amp; event clock${admin?' · Client access and DJ tools':''}</small></summary>
   <div class="client-plan-tool-content">
    <details class="card">
@@ -207,6 +242,7 @@ const prefix=(admin?'admin':'portal')+'/events/'+id;const {event:e,fields,musicR
  const schoolInvoice=app.querySelector('[data-open-school-invoice]');
  if(schoolInvoice)schoolInvoice.onclick=()=>showSchoolInvoice({api,event:e,esc,money,app});
  if(focus)app.querySelector('[data-planner-heading]').focus();
+ if(!admin)bindContactMessage(e);
  if(signedNow)message('Contract signed. Your planner is ready.');
  const tools=app.querySelector('.client-plan-tools');
  const anchor=tools.querySelector('[data-portal-anchor]');
