@@ -6,6 +6,7 @@ export function composeEmail(api, draft, options = {}) {
         <label>Subject <input name="subject" required maxlength="300"></label>
         <label>Message <textarea name="body" required rows="10" maxlength="8000"></textarea></label>
         <label>PDF attachment <input name="attachment" type="file" accept=".pdf,application/pdf"></label>
+        <label class="send-confirmation"><input name="sendConfirmed" type="checkbox"> Send this email to the address above</label>
         <p role="status"></p>
         <button type="submit">Send with Resend</button>
         <button type="button" class="secondary" data-copy>Copy for manual sending</button>
@@ -22,10 +23,6 @@ export function composeEmail(api, draft, options = {}) {
         form.elements[name].value = value ?? '';
     }
     if (options.requireAttachment) form.elements.attachment.required = true;
-    const staging = location.hostname.startsWith('staging.');
-    if (staging) {
-        status.textContent = 'Staging routes email to the test inbox. Use fictional customer data.';
-    }
     let requestId = crypto.randomUUID();
     let lastPayload = '';
     let sending = false;
@@ -33,23 +30,25 @@ export function composeEmail(api, draft, options = {}) {
         const {to, subject, body} = values();
         try {
             await navigator.clipboard.writeText(
-                (staging ? '' : 'To: ' + to + '\n') + 'Subject: ' + subject + '\n\n' + body
+                'To: ' + to + '\nSubject: ' + subject + '\n\n' + body
             );
-            status.textContent = staging
-                ? 'Draft copied without the customer address. Use your own test inbox.'
-                : 'Draft copied. Attach any files in your email app before sending.';
+            status.textContent = 'Draft copied. Attach any files in your email app before sending.';
         } catch {
             status.textContent = 'Clipboard unavailable. Select and copy the draft fields.';
         }
     };
     form.onsubmit = async event => {
         event.preventDefault();
+        if (!form.elements.sendConfirmed.checked) {
+            status.textContent = 'Not sent. Check “Send this email to the address above” to send it.';
+            return;
+        }
         if (sending) return;
         sending = true;
         controls.forEach(control => { control.disabled = true; });
         let accepted = false;
         try {
-            const payload = values();
+            const payload = {...values(), sendConfirmed: true};
             const file = form.elements.attachment.files[0];
             if (file) {
                 if (file.size > 2 * 1024 * 1024) throw new Error('Choose a PDF under 2 MB.');
