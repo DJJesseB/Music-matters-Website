@@ -22,7 +22,7 @@ test('request kiosk, inquiry review, and existing guest and DJ flows', async () 
     let serverLog = '';
     try {
         await mkdir(join(app, 'api'), {recursive: true});
-        for (const file of ['Auth.php', 'ClientBooking.php', 'Database.php', 'EventPayments.php', 'GoogleCalendar.php', 'index.php', 'InquiryReview.php', 'Mailer.php', 'PaperContracts.php', 'QRCode.php', 'RequestKiosk.php', 'RequestLifecycle.php', 'SchoolInvoices.php']) {
+        for (const file of ['Auth.php', 'ClientBooking.php', 'Database.php', 'EventPayments.php', 'GoogleCalendar.php', 'index.php', 'InquiryReview.php', 'Mailer.php', 'PaperContracts.php', 'QRCode.php', 'RequestKiosk.php', 'RequestLifecycle.php', 'RetainerCheckout.php', 'SchoolInvoices.php']) {
             await cp(new URL('../public_html/dj-desk/api/' + file, import.meta.url), join(app, 'api', file));
         }
         for (const file of ['kiosk.html', 'kiosk.js', 'kiosk.css', 'kiosk.webmanifest']) {

@@ -1,5 +1,5 @@
 import {composeEmail} from './email-compose.js?v=1';
-import {mountStripePayments} from './stripe-ui.js?v=181';
+import {mountStripePayments} from './stripe-ui.js?v=183';
 import {mountFollowups} from './followup-ui.js?v=184';
 import {paymentGuide} from './payment-guide.js?v=221';
 import './lighting-addon.js?v=212';
@@ -10,7 +10,7 @@ import {standardDeposit,depositPolicy,calculateDeposit} from './pricing.js?v=180
 import {mountPackageEditor} from './package-ui.js?v=221';
 import {formMessage,installFormValidation} from './form-feedback.js?v=182';
 import {timeField,bindTimeFields} from './time-input.js?v=180';
-import {portalUI} from './portal-ui.js?v=253';
+import {portalUI} from './portal-ui.js?v=254';
 import {bindPlaybookButton} from './playbook.js?v=1';
 import {mountSchoolInvoices} from './school-invoice-ui.js?v=235';
 import {mountEventPayments} from './event-payments-ui.js?v=3';

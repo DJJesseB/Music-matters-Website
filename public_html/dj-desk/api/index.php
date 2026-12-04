@@ -176,6 +176,8 @@ $appRoot = rtrim(dirname(dirname($_SERVER['SCRIPT_NAME'] ?? '/')), '/\\');
 $baseUrl = $protocol . $host . ($appRoot ? $appRoot : '');
 
 DJ_GoogleCalendar::route($path, $method, $input);
+require_once __DIR__ . '/RetainerCheckout.php';
+DJ_RetainerCheckout::route($path, $method, $config);
 
 // Private business ledger; created lazily so existing installations migrate safely.
 if (strpos($path, 'admin/finance') === 0) {
@@ -2719,6 +2721,7 @@ if (preg_match('#^(admin|portal)/events/([a-f0-9-]+)/stripe$#', $path, $m)) {
             }
         }
         $data = get_stripe_data($id);
+        $data['retainerCheckout'] = DJ_RetainerCheckout::available($config['stripe'] ?? []);
         $data['event'] = ['paid' => $event['paid'] ?? 0, 'depositReceived' => $event['depositReceived'] ?? 0];
         json_response($data);
     } elseif ($method === 'POST') {
@@ -2756,7 +2759,10 @@ if (preg_match('#^admin/events/([a-f0-9-]+)/stripe/([^/]+)/([^/]+)$#', $path, $m
 
     $invoices_table = DJ_Database::get_table_name('stripe_invoices');
     if ($action === 'void') {
-        DJ_Database::update($invoices_table, ['status' => 'void'], ['id' => $invoiceId]);
+        $row = DJ_Database::get_row("SELECT kind FROM $invoices_table WHERE id = ? AND event_id = ?", [$invoiceId, $id]);
+        if (!$row) json_error('Invoice not found.', 404);
+        if ($row['kind'] === 'retainer_checkout') json_error('Manage this Checkout payment in Stripe.', 409);
+        DJ_Database::update($invoices_table, ['status' => 'void'], ['id' => $invoiceId, 'event_id' => $id]);
         json_response(['ok' => true]);
     }
     json_response(['ok' => true]);

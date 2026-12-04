@@ -8,7 +8,7 @@ import {timeField,bindTimeFields,readTime} from './time-input.js?v=180';
 import {mountWedding} from './wedding-ui.js?v=193';
 import {bindPlaybookButton} from './playbook.js?v=1';
 import {mountContracts} from './contracts-ui.js?v=231';
-import {stripePaymentUrl} from './stripe-ui.js?v=182';
+import {stripePaymentUrl} from './stripe-ui.js?v=183';
 import {mountSchoolInvoices,showSchoolInvoice} from './school-invoice-ui.js?v=235';
 
 export function momentTitle(item) {
@@ -137,13 +137,39 @@ export function portalUI({api,app,head,esc,field,area,money,date,message,onLogin
    const status=panel.querySelector('[data-retainer-status]');
    const invoice=panel.querySelector('[data-retainer-invoice]');
    const isCurrent=()=>panel.isConnected&&location.hash==='#portal/'+event.id;
+   const checkoutPath='portal/events/'+event.id+'/retainer-checkout';
+   let checkoutEnabled=false;
+   let startingCheckout=false;
+   invoice.addEventListener('click',async event=>{
+    const pay=event.target.closest('[data-pay-retainer]');
+    if(!pay||startingCheckout)return;
+    startingCheckout=true;
+    pay.disabled=true;
+    status.textContent='Opening Stripe…';
+    try {
+     const result=await api(checkoutPath,'POST',{});
+     if(!isCurrent())return;
+     const url=stripePaymentUrl(result.url);
+     if(url){location.assign(url);return;}
+     if(result.status==='paid'){await checkPayment(true);return;}
+     status.textContent=result.status==='pending'?'Stripe is processing your payment. Check again shortly.':'Payment could not be opened. Please try again.';
+    } catch(error) {
+     if(isCurrent())status.textContent=error.message;
+    } finally {
+     startingCheckout=false;
+     pay.disabled=false;
+    }
+   });
    async function showInvoice(amount) {
     let content='<p>Your secure payment link will appear here when DJ Jesse B issues your retainer invoice.</p>';
     try {
-     const {invoices}=await api('portal/events/'+event.id+'/stripe');
+     const {invoices,retainerCheckout}=await api('portal/events/'+event.id+'/stripe');
+     checkoutEnabled=Boolean(retainerCheckout);
      const url=(invoices||[]).filter(item=>item.kind==='retainer'&&item.status==='open'&&Number(item.amount)===Math.round(amount*100))
       .map(item=>stripePaymentUrl(item.url)).find(Boolean);
-     if(url)content=`<p><a class="button" href="${esc(url)}" target="_blank" rel="noopener noreferrer">Pay retainer securely (opens in a new tab) ↗</a></p>`;
+     if(url)content=`<p><a class="button" href="${esc(url)}" target="_blank" rel="noopener noreferrer">Pay retainer with Stripe</a></p>`;
+     else if(checkoutEnabled)content='<p><button type="button" data-pay-retainer>Pay retainer with Stripe</button></p>';
+     else if(location.hostname==='staging.music-matters.me')content='<p>Stripe test payments are unavailable. Contact DJ Jesse B for help.</p>';
     } catch {
      content='<p>The online payment link could not load. Check payment status to try again.</p>';
     }
@@ -155,6 +181,7 @@ export function portalUI({api,app,head,esc,field,area,money,date,message,onLogin
     checking=true;
     if(manual){button.disabled=true;status.textContent='Checking payment…';}
     try {
+     if(manual&&checkoutEnabled)await api(checkoutPath+'/status','POST',{});
      const updated=(await api('portal/events')).find(item=>item.id===event.id);
      if(!isCurrent())return;
      if(!updated)throw Error('This booking is no longer available.');
@@ -179,7 +206,13 @@ export function portalUI({api,app,head,esc,field,area,money,date,message,onLogin
    }
    button.onclick=()=>checkPayment(true);
    setTimeout(checkWhileOpen,15000);
-   void showInvoice(step.retainerRemaining);
+   void showInvoice(step.retainerRemaining).then(async()=>{
+    if(!isCurrent()||!checkoutEnabled)return;
+    try {
+     const result=await api(checkoutPath+'/status','POST',{});
+     if(result.status==='paid')await checkPayment(false);
+    } catch { /* Check payment status can retry the request. */ }
+   });
   }
   await mountContracts({api,app,event,admin:false,esc,money,date,message,showPayments:false,openContract:!retainer,
    onSigned:async()=>{ if(heading.isConnected)await plan(event.id,false,null,true,true); }});
