@@ -62,7 +62,6 @@ final class DJ_InquiryReview {
             (!in_array($decision, ['Customer provides', 'Negotiate quote', 'Absorb cost', 'Waive', 'Decline'], true) || ($decision === 'Waive' && $reason === ''))) {
             $issues[] = 'lodging decision and a reason if waived';
         }
-        if (empty($input['scheduleChecked'])) $issues[] = 'weekday employment and other commitments review';
         $parts = self::details($details);
         if (!self::missing($details) && !in_array(false, $review, true)) {
             $zone = new DateTimeZone('America/New_York');

@@ -22,7 +22,7 @@ test('request kiosk, inquiry review, and existing guest and DJ flows', async () 
     let serverLog = '';
     try {
         await mkdir(join(app, 'api'), {recursive: true});
-        for (const file of ['Auth.php', 'Database.php', 'EventPayments.php', 'GoogleCalendar.php', 'index.php', 'InquiryReview.php', 'Mailer.php', 'PaperContracts.php', 'QRCode.php', 'RequestKiosk.php', 'RequestLifecycle.php', 'SchoolInvoices.php']) {
+        for (const file of ['Auth.php', 'ClientBooking.php', 'Database.php', 'EventPayments.php', 'GoogleCalendar.php', 'index.php', 'InquiryReview.php', 'Mailer.php', 'PaperContracts.php', 'QRCode.php', 'RequestKiosk.php', 'RequestLifecycle.php', 'SchoolInvoices.php']) {
             await cp(new URL('../public_html/dj-desk/api/' + file, import.meta.url), join(app, 'api', file));
         }
         for (const file of ['kiosk.html', 'kiosk.js', 'kiosk.css', 'kiosk.webmanifest']) {
@@ -97,24 +97,23 @@ test('request kiosk, inquiry review, and existing guest and DJ flows', async () 
         await call(customerUpdate, {body: {token: link.token}, expect: 404});
         assert.equal((await inquiry()).state, 'Ready for review');
         await call(adminInquiry + 'approve', {...staff, body: {version: 2, travel}, expect: 409});
-        await call(adminInquiry + 'approve', {...staff, body: {version: 3, travel: {...travel, lodging: 'Waive'}}, expect: 422});
-        await call(adminInquiry + 'approve', {...staff, body: {version: 3, travel}, expect: 409});
-        await call(adminInquiry + 'approve', {...staff, body: {version: 3, travel, acknowledgeTravel: true, holdHours: 24}});
-        const preliminary = await inquiry();
-        assert.equal(preliminary.state, 'Preliminarily approved');
-        assert.equal(preliminary.eventId, null);
-        assert.ok(preliminary.holdUntil);
-        assert.deepEqual(preliminary.travelReview.warnings, ['Extended total day', 'Late arrival home']);
+        await call(adminInquiry + 'approve', {...staff, body: {version: 3, travel: {...travel, lodging: 'Decline'}}, expect: 422});
+        await call(adminInquiry + 'approve', {...staff, body: {version: 3}});
+        const approved = await inquiry();
+        assert.equal(approved.state, 'Approved for contract');
+        assert.equal(approved.eventId, null);
+        assert.equal(approved.travelReview.scheduleChecked, false);
         await call(adminInquiry + 'revise-quote', {...staff, body: {version: 4, amount: '2150.00', reason: 'Revised coverage'}});
         const revised = await inquiry();
         assert.equal(revised.quote.total, 2150);
         assert.equal(revised.travelReview, undefined);
         await call(adminInquiry + 'prepare-contract', {...staff, body: {version: 5}, expect: 409});
-        await call(adminInquiry + 'approve', {...staff, body: {version: 5, travel, acknowledgeTravel: true}});
+        await call(adminInquiry + 'approve', {...staff, body: {version: 5, travel: {...travel, lodging: 'Waive'}}});
+        assert.deepEqual((await inquiry()).travelReview.warnings, ['Extended total day', 'Late arrival home']);
         await call(adminInquiry + 'withdraw', {...staff, body: {version: 6, reason: 'Confirming details with venue'}});
         assert.equal((await inquiry()).state, 'Withdrawn');
         await call(adminInquiry + 'reopen', {...staff, body: {version: 7, reason: 'Venue confirmed'}});
-        await call(adminInquiry + 'approve', {...staff, body: {version: 8, travel, acknowledgeTravel: true}});
+        await call(adminInquiry + 'approve', {...staff, body: {version: 8, travel: {outbound: '125'}}});
         const {result: booking} = await call(adminInquiry + 'prepare-contract', {...staff, body: {version: 9}});
         const {result: bookedEvent} = await call('events/' + booking.eventId, staff);
         assert.equal(bookedEvent.status, 'Tentative');

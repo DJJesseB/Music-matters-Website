@@ -2424,12 +2424,8 @@ if ($method === 'POST' && preg_match('#^admin/requests/([a-f0-9-]+)/(approve|pre
         if (!$active) json_error('This request has already been reviewed. Refresh the list.', 409);
         $missing = DJ_InquiryReview::missing($b);
         $travel = DJ_InquiryReview::travel($b, is_array($input['travel'] ?? null) ? $input['travel'] : [], DJ_InquiryReview::settings($config));
-        $missing = array_merge($missing, $travel['missing']);
         if ($missing) json_error('Required details are missing: ' . implode(', ', $missing) . '. Request the missing information before approving.', 422);
         if ($travel['lodging'] === 'Decline') json_error('Use Decline request to record this lodging decision.', 422);
-        if (!empty($travel['warnings']) && empty($input['acknowledgeTravel'])) {
-            json_error(implode(' and ', $travel['warnings']) . '. Estimated total: ' . $travel['totalMinutes'] . ' minutes. Estimated arrival: ' . $travel['arrivalHome'] . '. Acknowledge the travel warnings to proceed.', 409);
-        }
         $availability = request_availability($b, $id, DJ_Database::get_all_events(), DJ_Database::get_results("SELECT * FROM $reqs_table WHERE state IN ('Pending', 'Ready for review', 'Awaiting information', 'Approved for contract', 'Preliminarily approved')"));
         if ($availability['level'] !== 'available' && empty($input['acknowledgeReview'])) {
             json_error('Availability review is required before approving this date. Refresh and review the conflicts.', 409);

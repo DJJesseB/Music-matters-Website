@@ -1,4 +1,4 @@
-import {inquiryFields,bindUnknowns,travelFields} from './inquiry-details.js?v=3';
+import {inquiryFields,bindUnknowns,travelFields} from './inquiry-details.js?v=4';
 import {bindWeddingReview,weddingReview,weddingVenueFields} from './wedding-inquiry-review.js?v=2';
 import {additionalTimeControl,setAdditionalTimeAvailable} from './additional-time.js?v=205';
 import {foamSticksControl} from './foam-sticks.js?v=205';
@@ -51,7 +51,7 @@ export function bookingUI({api,app,head,esc,field,area,money,message}){
     'estimated arrival home '+review.arrivalHome);
   }
   if(review.warnings?.length)parts.push(review.warnings.join(', '));
-  if(review.missing?.length)parts.push('Still needed: '+review.missing.join(', '));
+  if(review.missing?.length)parts.push('Travel estimate notes: '+review.missing.join(', '));
   return parts.join(' · ')||'Save the venue and event hours to calculate the total day and arrival time.';
  }
  function inquiryActions(r,q){
@@ -124,9 +124,7 @@ export function bookingUI({api,app,head,esc,field,area,money,message}){
   bindUnknowns(form);
   form.onsubmit=event=>event.preventDefault();
   const estimate=form.querySelector('[data-travel-estimate]');
-  form.addEventListener('input',event=>{
-   if(event.target.name==='acknowledgeTravel')return;
-   form.elements.acknowledgeTravel.checked=false;
+  form.addEventListener('input',()=>{
    estimate.textContent='';
   });
   form.querySelector('[data-preview-travel]').onclick=async event=>{
@@ -187,7 +185,7 @@ export function bookingUI({api,app,head,esc,field,area,money,message}){
  app.querySelectorAll('[data-email-response]').forEach(button=>button.onclick=()=>{const r=rows.find(r=>r.id===button.dataset.emailResponse);const draft=r.declineResponse;composeEmail(api,{to:draft.to||r.email,subject:draft.subject,body:draft.body},{onSent:()=>{button.closest('.saved-decline-draft').querySelector('[data-response-copy-status]').textContent='Resend accepted the response.';button.disabled=true;}});});
  app.querySelectorAll('[data-copy-response]').forEach(button=>button.onclick=async()=>{const draft=rows.find(r=>r.id===button.dataset.copyResponse).declineResponse;try{await navigator.clipboard.writeText('Subject: '+draft.subject+'\n\n'+draft.body);button.closest('.saved-decline-draft').querySelector('[data-response-copy-status]').textContent='Response copied. Nothing has been sent.';}catch{button.closest('.saved-decline-draft').querySelector('[data-response-copy-status]').textContent='Copy is unavailable in this browser. Select and copy the response above.';}});
  const showLink=(card,url,label)=>{const box=card.querySelector('.request-link');box.textContent=label;const input=document.createElement('input');input.readOnly=true;input.value=url;input.setAttribute('aria-label','Client access link');input.onclick=()=>input.select();box.append(input);};
- app.querySelectorAll('[data-approve],[data-decline]').forEach(button=>button.onclick=async()=>{const id=button.dataset.approve||button.dataset.decline,r=rows.find(r=>r.id===id),card=button.closest('.request-card');if(button.dataset.decline){editDecline(r,card.querySelector('[name=lodging]')?.value==='Decline'?'travel':'unavailable');return;}const requiresReview=r.availability?.level!=='available';const acknowledged=!!card.querySelector('[data-review-ack]')?.checked;if(requiresReview&&!acknowledged){message('Review the availability warnings and check the confirmation box first.',true);return;}button.disabled=true;try{const result=await api('admin/requests/'+id+'/approve','POST',{version:r.version,acknowledgeReview:acknowledged,travel:Object.fromEntries(new FormData(card.querySelector('[data-review-form]'))),acknowledgeTravel:card.querySelector('[name=acknowledgeTravel]').checked});await requests();if(result.eventId){const current=app.querySelector(`[data-request="${id}"]`);const appUrl=(location.origin+location.pathname).replace(/index\.(php|html)$/i,'');showLink(current,appUrl+(result.token?'#invite/'+result.token:'#portal/'+result.eventId),'Request approved. Prepare the contract in Event HQ before sharing this signing-access link. No email has been sent.');}message(result.message||'Date approved.');}catch(err){message(err.message,true,err.field);button.disabled=false;}});
+ app.querySelectorAll('[data-approve],[data-decline]').forEach(button=>button.onclick=async()=>{const id=button.dataset.approve||button.dataset.decline,r=rows.find(r=>r.id===id),card=button.closest('.request-card');if(button.dataset.decline){editDecline(r,card.querySelector('[name=lodging]')?.value==='Decline'?'travel':'unavailable');return;}const requiresReview=r.availability?.level!=='available';const acknowledged=!!card.querySelector('[data-review-ack]')?.checked;if(requiresReview&&!acknowledged){message('Review the availability warnings and check the confirmation box first.',true);return;}button.disabled=true;try{const result=await api('admin/requests/'+id+'/approve','POST',{version:r.version,acknowledgeReview:acknowledged,travel:Object.fromEntries(new FormData(card.querySelector('[data-review-form]')))});await requests();if(result.eventId){const current=app.querySelector(`[data-request="${id}"]`);const appUrl=(location.origin+location.pathname).replace(/index\.(php|html)$/i,'');showLink(current,appUrl+(result.token?'#invite/'+result.token:'#portal/'+result.eventId),'Request approved. Prepare the contract in Event HQ before sharing this signing-access link. No email has been sent.');}message(result.message||'Date approved.');}catch(err){message(err.message,true,err.field);button.disabled=false;}});
  app.querySelectorAll('[data-access]').forEach(button=>button.onclick=async()=>{const r=rows.find(r=>r.id===button.dataset.access);try{const result=await api('admin/events/'+r.eventId+'/access','POST',{email:r.email});const appUrl=(location.origin+location.pathname).replace(/index\.(php|html)$/i,'');showLink(button.closest('.request-card'),appUrl+(result.token?'#invite/'+result.token:'#portal/'+r.eventId),'Copy this link for the client. New-account invitations expire in 24 hours. No email has been sent.');}catch(err){message(err.message,true,err.field);}});
  }
  return {intake,requests,updateDetails};
