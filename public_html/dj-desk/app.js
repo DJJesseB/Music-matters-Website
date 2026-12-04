@@ -10,7 +10,7 @@ import {standardDeposit,depositPolicy,calculateDeposit} from './pricing.js?v=180
 import {mountPackageEditor} from './package-ui.js?v=221';
 import {formMessage,installFormValidation} from './form-feedback.js?v=182';
 import {timeField,bindTimeFields} from './time-input.js?v=180';
-import {portalUI} from './portal-ui.js?v=254';
+import {portalUI} from './portal-ui.js?v=255';
 import {bindPlaybookButton} from './playbook.js?v=1';
 import {mountSchoolInvoices} from './school-invoice-ui.js?v=235';
 import {mountEventPayments} from './event-payments-ui.js?v=3';
@@ -73,7 +73,7 @@ function list(){app.innerHTML=head('BOOKING PIPELINE','Every event. One place.',
  const update=()=>{const q=document.querySelector('#search').value.toLowerCase(),s=document.querySelector('#status').value,t=document.querySelector('#type').value,p=document.querySelector('#period').value;const found=events.filter(e=>(s?e.status===s:e.status!=='Canceled')&&(!t||e.type===t)&&(!p||(p==='upcoming'?e.date>=today():e.date<today()))&&[e.name,e.client.name,e.client.email,e.client.organization,e.venue].join(' ').toLowerCase().includes(q));document.querySelector('#count').textContent=`${found.length} event${found.length===1?'':'s'}`;document.querySelector('#rows').innerHTML=found.map(e=>`<tr><td><a href="#event/${e.id}">${esc(e.name)}</a><br><small>${esc(e.client.name)} · ${esc(e.type)}</small></td><td>${date(e.date)}<br><small>${esc(e.venue||'To be decided')}</small></td><td>${badge(e)}</td><td>${money(balance(e))}</td><td>${esc(e.plannerStatus)}</td></tr>`).join('')||'<tr><td colspan="5">No events match these filters.</td></tr>';};document.querySelectorAll('.toolbar input,.toolbar select').forEach(e=>e.addEventListener('input',update));update();}
 function field(label,key,value='',type='text',extra=''){if(type==='time')return timeField(label,key,value,extra.includes('required'),{allowTbd:key==='loadOutTime'});return `<label>${label}<input name="${key}" type="${type}" value="${esc(value)}" ${extra}></label>`;}
 function select(label,key,value,values){return `<label>${label}<select name="${key}">${values.map(v=>`<option ${v===value?'selected':''}>${esc(v)}</option>`).join('')}</select></label>`;}
-function area(label,key,value){return `<label class="wide">${label}<textarea name="${key}">${esc(value)}</textarea></label>`;}
+function area(label,key,value,placeholder){return `<label class="wide">${label}<textarea name="${key}"${placeholder?` placeholder="${esc(placeholder)}"`: ''}>${esc(value)}</textarea></label>`;}
 const section=(name,body,id)=>`<section class="card" data-section="${id}"><fieldset><legend>${name}</legend><div class="grid">${body}</div></fieldset></section>`;
 const eventTabs = [
  ['overview', 'Overview'], ['finance', 'Financials'], ['documents', 'Documents'],

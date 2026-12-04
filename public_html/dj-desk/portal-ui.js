@@ -11,6 +11,12 @@ import {mountContracts} from './contracts-ui.js?v=231';
 import {stripePaymentUrl} from './stripe-ui.js?v=183';
 import {mountSchoolInvoices,showSchoolInvoice} from './school-invoice-ui.js?v=235';
 
+const privateEventSuggestions = {
+ contacts: 'Example: Alex, party host, 555-0102. Sam, venue contact, 555-0134.',
+ announcements: 'Example: Welcome guests at 7:00 p.m., announce dinner at 7:30, and invite everyone to sing Happy Birthday before cake.',
+ logistics: 'Example: DJ table goes beside the dance floor. Use the side entrance, check in with the venue manager, and keep the patio clear.',
+};
+
 export function momentTitle(item) {
  const title = [item.detail, item.activity].find(value => typeof value === 'string' && value.trim());
  if (title) return title.trim();
@@ -260,7 +266,7 @@ const prefix=(admin?'admin':'portal')+'/events/'+id;const {event:e,fields,musicR
   <p><strong>One bite at a time!</strong> Your wedding planner doesn't need to be completed in one sitting. Take your time, enjoy the process, and remember that I'm here to help you every step of the way.</p>
   <a class="button secondary" href="../faq/#how-do-you-eat-an-elephant" target="_blank" rel="noopener">Read My Planning Advice (opens in a new tab)</a>
   <p><em>— DJ Jesse B.</em></p>
- </section>`:''}${admin?'':contactMessageMarkup(e)}<form id="clientPlan"><section class="card"><h2>Event details</h2><div class="grid">${Object.entries(fields).map(([k,label])=>area(esc(label),'answer_'+k,answers[k]||'')).join('')}</div></section><section class="card"><h2>Music preferences</h2><div class="grid">${area('Must-play songs & special requests','mustPlay',p.mustPlay)}${area('Do-not-play songs & artists','doNotPlay',p.doNotPlay)}${field('Playlist link (HTTPS)','playlist',p.playlist,'url')}</div></section><section class="card"><h2>Event timeline</h2><p>Use local event times. Add up to 50 moments; order them as you want them to appear.</p><div id="moments"></div><button class="secondary" id="addMoment" type="button">＋ Add a moment</button></section><div class="actions"><button type="submit" name="draft">Save draft</button><button class="secondary" type="submit" name="submit">Submit for DJ review</button><small id="planState">${p.version?'Saved planner'+(p.savedAt?' · Last saved '+new Date(p.savedAt).toLocaleString():''):'No draft saved yet'}</small></div></form><details class="card client-plan-tools">
+ </section>`:''}${admin?'':contactMessageMarkup(e)}<form id="clientPlan"><section class="card"><h2>Event details</h2><div class="grid">${Object.entries(fields).map(([k,label])=>area(esc(label),'answer_'+k,answers[k]||'',e.type==='Private party'?privateEventSuggestions[k]:undefined)).join('')}</div></section><section class="card"><h2>Music preferences</h2><div class="grid">${area('Must-play songs & special requests','mustPlay',p.mustPlay)}${area('Do-not-play songs & artists','doNotPlay',p.doNotPlay)}${field('Playlist link (HTTPS)','playlist',p.playlist,'url')}</div></section><section class="card"><h2>Event timeline</h2><p>Use local event times. Add up to 50 moments; order them as you want them to appear.</p><div id="moments"></div><button class="secondary" id="addMoment" type="button">＋ Add a moment</button></section><div class="actions"><button type="submit" name="draft">Save draft</button><button class="secondary" type="submit" name="submit">Submit for DJ review</button><small id="planState">${p.version?'Saved planner'+(p.savedAt?' · Last saved '+new Date(p.savedAt).toLocaleString():''):'No draft saved yet'}</small></div></form><details class="card client-plan-tools">
   <summary>Booking tools <small>Contract, payments, services &amp; event clock${admin?' · Client access and DJ tools':''}</small></summary>
   <div class="client-plan-tool-content">
    <details class="card">
