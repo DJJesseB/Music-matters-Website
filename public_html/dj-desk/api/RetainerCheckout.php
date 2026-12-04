@@ -54,7 +54,7 @@ final class DJ_RetainerCheckout {
             $statusOnly = isset($match[2]);
             $row = self::current($id);
             if ($row && str_starts_with($row['number'], 'cs_test_')) {
-                $checkout = self::stripe($key, '/v1/checkout/sessions/' . rawurlencode($row['number']));
+                $checkout = self::retrieve($key, $row);
                 $status = self::record($row, $checkout);
                 if ($statusOnly || $status === 'paid' || $status === 'pending') {
                     json_response(['status' => $status]);
@@ -63,7 +63,9 @@ final class DJ_RetainerCheckout {
             if ($statusOnly) json_response(['status' => $row ? 'preparing' : 'unstarted']);
 
             $row = self::reserve($id, $session['user']);
-            if (($status ?? '') === 'open' && ($checkout['id'] ?? '') === $row['number']) self::respondWithCheckout($checkout);
+            if (($status ?? '') === 'open' && ($checkout['metadata']['dj_desk_retainer'] ?? '') === $row['id']) {
+                self::respondWithCheckout($checkout);
+            }
             $body = json_decode($row['body'], true, 512, JSON_THROW_ON_ERROR);
             if ((int)$body['expiresAt'] < time() + 1800) {
                 json_error('A previous payment attempt needs review. Contact DJ Jesse B for help.', 409);
@@ -153,6 +155,38 @@ final class DJ_RetainerCheckout {
         }
     }
 
+    private static function retrieve(string $key, array $row): array {
+        $body = json_decode($row['body'], true, 512, JSON_THROW_ON_ERROR);
+        $sessionId = $body['sessionId'] ?? null;
+        if (is_string($sessionId) && preg_match('/^cs_test_[A-Za-z0-9]+$/D', $sessionId)) {
+            return self::stripe($key, '/v1/checkout/sessions/' . rawurlencode($sessionId));
+        }
+
+        // Older deployments stored only the first 64 characters of long Checkout IDs.
+        $expires = (int)($body['expiresAt'] ?? 0);
+        if ($expires < 23 * 3600) throw new RuntimeException('Checkout attempt expiration is missing.');
+        $filters = ['limit' => 100, 'created' => ['gte' => $expires - 23 * 3600 - 60, 'lte' => $expires]];
+        for ($page = 0; $page < 10; $page++) {
+            $list = self::stripe($key, '/v1/checkout/sessions?' . http_build_query($filters));
+            $sessions = $list['data'] ?? [];
+            foreach ($sessions as $checkout) {
+                if (($checkout['metadata']['dj_desk_retainer'] ?? '') === $row['id']
+                    && self::matchesSessionId($row, (string)($checkout['id'] ?? ''))) return $checkout;
+            }
+            if (empty($list['has_more']) || !$sessions) break;
+            $filters['starting_after'] = end($sessions)['id'];
+        }
+        throw new RuntimeException('The original Stripe Checkout session could not be found.');
+    }
+
+    private static function matchesSessionId(array $row, string $id): bool {
+        $body = json_decode($row['body'], true, 512, JSON_THROW_ON_ERROR);
+        $stored = $body['sessionId'] ?? null;
+        if ($stored !== null) return $stored === $id;
+        $number = $row['number'];
+        return $number === '' || $number === $id || (strlen($number) === 64 && str_starts_with($id, $number));
+    }
+
     private static function record(array $row, array $checkout, bool $failed = false): string {
         $id = $checkout['id'] ?? '';
         if (!is_string($id) || !preg_match('/^cs_test_[A-Za-z0-9]+$/D', $id)
@@ -173,9 +207,9 @@ final class DJ_RetainerCheckout {
         $pdo->beginTransaction();
         try {
             DJ_Database::query("UPDATE $events SET version = version WHERE id = ?", [$row['event_id']]);
-            $current = DJ_Database::get_row("SELECT number, status FROM $table WHERE id = ?", [$row['id']]);
+            $current = DJ_Database::get_row("SELECT number, status, body FROM $table WHERE id = ?", [$row['id']]);
             if (!$current) throw new RuntimeException('Retainer attempt no longer exists.');
-            if ($current['number'] !== '' && $current['number'] !== $id) throw new RuntimeException('Checkout session ID changed.');
+            if (!self::matchesSessionId($current, $id)) throw new RuntimeException('Checkout session ID changed.');
             if ($current['status'] === 'paid' || (!$paid && in_array($current['status'], ['failed', 'expired'], true))) {
                 $pdo->commit();
                 return $current['status'];
@@ -194,7 +228,10 @@ final class DJ_RetainerCheckout {
                 DJ_Database::update($events, ['body' => json_encode($body, JSON_THROW_ON_ERROR),
                     'version' => (int)$event['version'] + 1], ['id' => $row['event_id']]);
             }
-            DJ_Database::update($table, ['number' => $id, 'status' => $status], ['id' => $row['id']]);
+            $attempt = json_decode($current['body'], true, 512, JSON_THROW_ON_ERROR);
+            $attempt['sessionId'] = $id;
+            DJ_Database::update($table, ['number' => substr($id, 0, 64), 'status' => $status,
+                'body' => json_encode($attempt, JSON_THROW_ON_ERROR)], ['id' => $row['id']]);
             $pdo->commit();
             return $status;
         } catch (Throwable $error) {

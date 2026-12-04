@@ -11,15 +11,19 @@ function expect(bool $condition, string $message): void {
 DJ_Database::init(['db' => ['driver' => 'sqlite', 'path' => ':memory:']]);
 DJ_Database::insert('dj_events', ['id' => 'booking', 'body' => '{"paid":100,"depositReceived":100}', 'version' => 1, 'client_id' => 'client', 'created_at' => DJ_Database::now()]);
 $row = ['id' => 'attempt', 'event_id' => 'booking', 'amount' => 15000];
-DJ_Database::insert('dj_stripe_invoices', ['id' => $row['id'], 'number' => '', 'status' => 'preparing',
+$sessionId = 'cs_test_' . str_repeat('A', 58);
+DJ_Database::insert('dj_stripe_invoices', ['id' => $row['id'], 'number' => substr($sessionId, 0, 64), 'status' => 'open',
     'event_id' => 'booking', 'kind' => 'retainer_checkout', 'payer' => '', 'amount' => 15000,
     'body' => '{}', 'created_at' => DJ_Database::now()]);
 
 $record = new ReflectionMethod(DJ_RetainerCheckout::class, 'record');
-$checkout = ['id' => 'cs_test_example', 'livemode' => false, 'mode' => 'payment', 'currency' => 'usd',
+$checkout = ['id' => $sessionId, 'livemode' => false, 'mode' => 'payment', 'currency' => 'usd',
     'amount_total' => 15000, 'metadata' => ['dj_desk_retainer' => 'attempt'], 'payment_status' => 'unpaid', 'status' => 'complete'];
 expect($record->invoke(null, $row, $checkout) === 'pending', 'An unpaid session must remain pending');
 expect((int)DJ_Database::get_var('SELECT COUNT(*) FROM dj_stripe_receipts') === 0, 'An unpaid session must not record a receipt');
+$savedAttempt = DJ_Database::get_row('SELECT number, body FROM dj_stripe_invoices');
+expect(strlen($savedAttempt['number']) === 64 && json_decode($savedAttempt['body'], true)['sessionId'] === $sessionId,
+    'Recover a truncated reference and retain the full Checkout ID');
 $checkout['payment_status'] = 'paid';
 $checkout['payment_intent'] = 'pi_example';
 try {
