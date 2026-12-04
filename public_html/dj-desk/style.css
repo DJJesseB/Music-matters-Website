@@ -528,6 +528,8 @@ dialog .send-confirmation > input[type="checkbox"] {
 .guided-hero::after{background:linear-gradient(90deg,#1b1922 15%,#1b1922ed 40%,#1b192240 100%)}
 .guided-private{--guided-photo:url("../assets/dance-floor-fictional-guests-display.webp")}
 .guided-school{--guided-photo:url("../assets/school-dance-concept-display.webp")}
+.wedding-planner-hero{--guided-photo:url("../assets/wedding-setup-concept-display.webp")}
+.wedding-planner-hero::before{background-position:center 58%}
 .guided-hero p{margin:0 0 12px;color:var(--lime);font-size:11px;font-weight:750;letter-spacing:.15em}
 .guided-hero h2{font-size:clamp(37px,5vw,66px);line-height:1;letter-spacing:-.055em;max-width:620px;margin:0 0 14px}
 .guided-hero div{color:#e7e2ea;max-width:440px}

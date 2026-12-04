@@ -258,8 +258,13 @@ const prefix=(admin?'admin':'portal')+'/events/'+id;const {event:e,fields,musicR
  </div>
  ${!admin&&shared.bookingStep.managed?bookingProgress('planning',e.type==='School dance'):''}
  ${!admin&&shared.bookingStep.schoolInvoiceContractId?'<p><button type="button" class="button secondary" data-open-school-invoice>School business office invoice</button></p>':''}
+ ${e.type==='Wedding'?`<section class="guided-hero wedding-planner-hero" aria-labelledby="wedding-planner-title">
+  <p>DJ JESSE B · WEDDINGS</p>
+  <h2 id="wedding-planner-title">Wedding Planner</h2>
+  <div>Plan the music and moments that make the day yours, from the ceremony to the last dance.</div>
+ </section>`:''}
  <div class="client-plan-intro">
-  <h2>${esc(e.type)} planner</h2>
+  ${e.type==='Wedding'?'':`<h2>${esc(e.type)} planner</h2>`}
   <p id="planHint">${p.submitted?'Submitted for DJ review. Saving a new draft reopens your planner.':'Save a draft anytime. Submit when your plans are ready for DJ review.'}</p>
  </div>${!admin&&e.type==='Wedding'?`<section class="card" aria-labelledby="plannerAdviceTitle">
   <span class="badge purple">A LITTLE ADVICE FROM DJ JESSE B</span>
