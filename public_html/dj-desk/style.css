@@ -520,3 +520,54 @@ dialog .send-confirmation > input[type="checkbox"] {
   height: 1rem;
   margin: 0;
 }
+
+/* Guided private and school planners */
+.guided-hero{isolation:isolate;position:relative;overflow:hidden;border:1px solid #514957;border-radius:18px;padding:clamp(23px,4vw,44px);min-height:245px;display:grid;align-content:center;margin:0 0 23px;background:#211d28}
+.guided-hero::before,.guided-hero::after{content:"";position:absolute;inset:0;z-index:-1}
+.guided-hero::before{background:var(--guided-photo) center 53%/cover;left:28%}
+.guided-hero::after{background:linear-gradient(90deg,#1b1922 15%,#1b1922ed 40%,#1b192240 100%)}
+.guided-private{--guided-photo:url("../assets/dance-floor-fictional-guests-display.webp")}
+.guided-school{--guided-photo:url("../assets/school-dance-concept-display.webp")}
+.guided-hero p{margin:0 0 12px;color:var(--lime);font-size:11px;font-weight:750;letter-spacing:.15em}
+.guided-hero h2{font-size:clamp(37px,5vw,66px);line-height:1;letter-spacing:-.055em;max-width:620px;margin:0 0 14px}
+.guided-hero div{color:#e7e2ea;max-width:440px}
+.guided-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(215px,285px);gap:18px;align-items:start;margin-bottom:16px}
+.guided-workspace{min-width:0}
+.guided-workspace nav{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px;margin-bottom:12px}
+.guided-workspace nav button{min-height:42px;font-size:clamp(10px,1.2vw,13px);line-height:1.2;padding:7px 3px;color:#c8d1c2;background:transparent;border:1px solid transparent}
+.guided-workspace nav button[aria-current=step]{background:#b6ff3514;border-color:#b6ff3566;color:var(--lime)}
+.guided-page{background:var(--panel);border:1px solid #424b3c;border-radius:13px;padding:clamp(16px,2vw,24px);min-width:0}
+.guided-page>h2{font-size:26px;letter-spacing:-.03em;margin-bottom:14px}
+.guided-page .card{background:transparent;border:0;padding:0;margin:18px 0 0}
+.guided-page .card .card{margin:18px 0 0}
+.guided-page .card h2{font-size:17px;margin-bottom:12px}
+.guided-page>.school-worksheet>.badge{display:none}
+.guided-page .check-row{margin-top:9px}
+.guided-page .wedding-moment-details .check-row input{width:19px;height:19px;flex-basis:19px}
+.guided-page .timeline-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr);background:#171e16;border:1px solid #424b3c;border-radius:8px;padding:14px}
+.guided-navigation{display:flex;justify-content:space-between;gap:12px;margin-top:12px}
+.guided-navigation [data-guided-next]{margin-left:auto}
+.guided-glance{position:sticky;top:18px;margin:0!important;overflow-wrap:anywhere}
+.guided-glance h2{margin-bottom:8px}
+.guided-glance [data-guided-meta]{margin-bottom:10px}
+.guided-glance ol{list-style:none;padding:0;margin:0}
+.guided-glance li{display:flex;align-items:baseline;gap:9px;border-top:1px solid #424b3c;padding:9px 0}
+.guided-glance li b{flex:0 0 65px;font-size:12px;color:var(--lime)}
+[data-guided-review],.guided-print-sheet{overflow-wrap:anywhere}
+[data-guided-review] dl,.guided-print-sheet dl{display:grid;grid-template-columns:minmax(100px,1fr) 2fr;gap:7px 14px}
+[data-guided-review] dt,.guided-print-sheet dt{font-weight:650}
+[data-guided-review] dd,.guided-print-sheet dd{margin:0;white-space:pre-wrap}
+[data-guided-review] li,.guided-print-sheet li{margin-bottom:8px;white-space:pre-wrap}
+.guided-print-sheet{display:none}
+@media(max-width:1100px){.guided-layout{grid-template-columns:minmax(0,1fr)}.guided-glance{position:static}}
+@media(max-width:650px){.guided-page .timeline-row{grid-template-columns:minmax(0,1fr)}.guided-hero::after{background:#1b1922bd}}
+@media print{
+ body.printing-guided-plan{background:#fff;color:#111;color-scheme:light}
+ body.printing-guided-plan>:not(.guided-print-sheet){display:none!important}
+ body.printing-guided-plan .guided-print-sheet{display:block;font:11pt/1.45 system-ui}
+ .guided-print-sheet h3{break-after:avoid}
+ .guided-print-sheet li{break-inside:avoid}
+ .guided-print-sheet p{color:#333}
+}
+
+.guided-booking-details{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:12px;margin:21px 0 0;padding:15px 0 0;border-top:1px solid #424b3c}.guided-booking-details dt{font-size:12px;color:var(--muted)}.guided-booking-details dd{margin:2px 0 0;overflow-wrap:anywhere}
