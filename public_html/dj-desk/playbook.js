@@ -1,3 +1,4 @@
+import {privateMusicSegments,privateMusicMemories,takesGuestRequests} from './guided-planner.js?v=2';
 import {weddingMoments,weddingSections} from './wedding-schema.js?v=181';
 import {dinnerCueEstimate,dinnerMidpoint,lastDanceTime,receptionEstimate} from './reception-timing.js?v=182';
 import {formatTime} from './time-input.js?v=180';
@@ -186,15 +187,22 @@ function timelineEntries(plan){
  ])).join('');
 }
 
-function requestSheet(eventLabel,plan,musicRequests){
+function requestSheet(eventLabel,plan,musicRequests,privateEvent){
  const dancing=plan.wedding?.moments?.openDancing?.details||{};
  const checklist=(title,items)=>items.length?'<h3>'+escape(title)+'</h3><ul class="checklist">'+items.map(item=>'<li>'+escape(item)+'</li>').join('')+'</ul>':'';
  const approved=musicRequests.filter(request=>request?.status==='Approved'&&!request.requesterBlocked).map(request=>join(request.title,request.artist));
  const excluded=musicRequests.filter(request=>request?.status==='Denied'||request?.requesterBlocked).map(request=>join(request.title,request.artist));
  const played=musicRequests.filter(request=>request?.status==='Played'&&!request.requesterBlocked).map(request=>join(request.title,request.artist));
  const noPlay=[...new Set([...lines(plan.doNotPlay),...excluded])];
- return '<section class="song-page"><h2>Dancing Song Requests</h2><p class="subtitle">'+escape(eventLabel)+'</p>'+
-  checklist('Client must-plays',[...new Set(lines(plan.mustPlay))])+checklist('Dance-floor favorites',lines(dancing.favorites))+
+ const answers=plan.answers||{};
+ const privateMusic=privateEvent?rows([['Take requests from guests',takesGuestRequests(answers)]])+
+  privateMusicSegments.map(([key,title])=>{
+   const cues=rows([['Music',answers[key+'Music']],['Notes',answers[key+'Notes']]]);
+   return cues?'<h3>'+escape(title)+'</h3>'+cues:'';
+  }).join('')+
+  rows(privateMusicMemories.map(([key,label])=>[label,answers[key]])):'';
+ return '<section class="song-page"><h2>'+(privateEvent?'Music &amp; DJ cues':'Dancing Song Requests')+'</h2><p class="subtitle">'+escape(eventLabel)+'</p>'+
+  privateMusic+checklist('Client must-plays',[...new Set(lines(plan.mustPlay))])+checklist('Dance-floor favorites',lines(dancing.favorites))+
   checklist('Approved guest requests',approved)+
   rows([
    ['Already marked played',played.join('\n')],['Do not play',noPlay.join('\n')],
@@ -279,7 +287,7 @@ export function playbookDocument({event={},plan={},musicRequests=[]}={}){
   (wedding&&extra?section('Additional moments and earlier cues','<p>Check these against the wedding cues before calling a repeated or conflicting moment.</p>'+extra):'')+
   section('Coordination and notes',rows([...weddingNotes,...answers]))+
   section('Day-of changes',writingLines)+
-  requestSheet(eventLabel,plan,Array.isArray(musicRequests)?musicRequests:[])+'</main></body></html>';
+  requestSheet(eventLabel,plan,Array.isArray(musicRequests)?musicRequests:[],['Private party','Corporate'].includes(event.type))+'</main></body></html>';
 }
 
 export function bindPlaybookButton(button,{id,api,message}){

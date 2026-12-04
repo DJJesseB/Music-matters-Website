@@ -26,7 +26,31 @@ const momentHints = {
 };
 
 export const schoolGuideFields = ['studentRequestApproach'];
-export const privateGuideFields = ['occasion','celebrationTheme','musicVibe','requestApproach'];
+export const privateMusicSegments = [
+ ['arrivals','Arrivals and drinks','Background music from earlier decades.','Keep the volume low so people can catch up.'],
+ ['signature','Guest of honor arrives','Their signature song. Include the title, artist, and version.','For a surprise, tell the DJ what to announce and when.'],
+ ['meal','Meal','A mellow mix.','Keep the volume conversational.'],
+ ['speeches','Speeches','Walk-up music for each speaker.','List the speakers in order. Two or three speakers, a few minutes each.'],
+ ['cake','Cake and toast','Happy Birthday, then an upbeat favorite.','Tell the DJ when to cue the photo moment.'],
+ ['dancing','Dancing','Decade-by-decade sets.','Build to the biggest songs.']
+];
+export const privateMusicMemories = [
+ ['schoolYearsMusic','Songs from high school or college','Which songs, artists, or years bring back those memories?'],
+ ['concertArtists','Artists they’ve seen in concert','Share the artist, tour, or a favorite song from the show.'],
+ ['sentimentalMusic','Sentimental songs','Name any songs that have a special meaning to the guest of honor.'],
+ ['sentimentalStory','A story we can share with the crowd','Tell us what happened, who was there, and how the song fits the story.']
+];
+export const privateGuideFields = [
+ 'occasion','celebrationTheme','musicVibe','takeGuestRequests',
+ ...privateMusicSegments.flatMap(([key])=>[key+'Music',key+'Notes']),
+ ...privateMusicMemories.map(([key])=>key)
+];
+
+export function takesGuestRequests(answers={}){
+ return answers.takeGuestRequests==='No'||(
+  !answers.takeGuestRequests&&/^(?:no[.!]?$|no (?:guest |song )?requests\b|(?:don.t|do not) take (?:guest |song )?requests\b)/i.test((answers.requestApproach||'').trim())
+ )?'No':'Yes';
+}
 
 export function mountGuidedPlanner({form,event,plan,school,esc,field,area,readCustomTimeline}) {
  const presets=school?schoolPresets:privatePresets;
@@ -84,9 +108,35 @@ export function mountGuidedPlanner({form,event,plan,school,esc,field,area,readCu
   const answers=plan.answers||{};
   basics.insertAdjacentHTML('beforeend',`<div class="grid"><label>Occasion<select name="answer_occasion"><option value="">Choose an occasion</option>${Object.keys(presets).map(type=>`<option${type===answers.occasion?' selected':''}>${esc(type)}</option>`).join('')}</select></label>${field('Theme or dress code','answer_celebrationTheme',answers.celebrationTheme)}</div>`);
   basics.insertAdjacentHTML('beforeend',`<dl class="guided-booking-details">${bookingDetails.map(([label,value])=>`<div><dt>${label}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>`);
-  existingMusic.querySelector('h2').remove();
-  music.insertAdjacentHTML('beforeend',`<div class="grid">${area('What should the room feel like?','answer_musicVibe',answers.musicVibe,'Disco and funk early, then upbeat throwbacks for dancing.')}${area('How should the DJ handle guest requests?','answer_requestApproach',answers.requestApproach,'For example, check with the host first.')}</div>`);
-  music.append(existingMusic);
+  const playlist=existingMusic.querySelector('[name=playlist]').closest('label');
+  const earlierMustPlays=existingMusic.querySelector('[name=mustPlay]').closest('label');
+  if(plan.mustPlay?.trim())earlierMustPlays.firstChild.textContent='Earlier must-play notes';
+  const request=takesGuestRequests(answers);
+  music.insertAdjacentHTML('beforeend',`<div class="grid private-music-preferences">
+   <label>Take requests from guests?<select name="answer_takeGuestRequests">
+    <option ${request==='Yes'?'selected':''}>Yes</option><option ${request==='No'?'selected':''}>No</option>
+   </select></label>
+   ${area('What should the room feel like?','answer_musicVibe',answers.musicVibe,'Disco and funk early, then upbeat throwbacks for dancing.')}
+  </div>
+  <section class="private-music-run">
+   <h3>Plan the run-of-show</h3>
+   <p>Add must-play songs, music styles, and DJ cues for each part of the celebration. Start with the guest of honor’s signature arrival song.</p>
+   <table><thead><tr><th scope="col">Segment</th><th scope="col">Music</th><th scope="col">Notes</th></tr></thead><tbody>
+    ${privateMusicSegments.map(([key,title,musicHint,notesHint])=>`<tr data-music-segment="${key}">
+     <th scope="row">${title}</th>
+     ${[[key+'Music',title+' music',musicHint,'Music'],[key+'Notes',title+' notes',notesHint,'Notes']].map(([name,label,hint,column])=>`<td><label><span class="private-music-mobile-label" aria-hidden="true">${column}</span><span class="private-music-sr" id="private-music-label-${name}">${label}</span><textarea name="answer_${name}" aria-labelledby="private-music-label-${name}" aria-describedby="private-music-${name}" rows="2">${esc(answers[name])}</textarea><small id="private-music-${name}">${hint}</small></label></td>`).join('')}
+    </tr>`).join('')}
+   </tbody></table>
+  </section>
+  <section class="private-music-memories"><h3>Music that means something</h3><div class="grid">
+   ${privateMusicMemories.map(([key,label,hint])=>area(label,'answer_'+key,answers[key],hint)).join('')}
+  </div></section>
+  <div class="grid private-music-links"></div>`);
+  const links=music.querySelector('.private-music-links');
+  links.append(playlist);
+  if(plan.mustPlay?.trim())links.append(earlierMustPlays);
+  existingMusic.remove();
+  if(answers.requestApproach?.trim())music.insertAdjacentHTML('beforeend',`<details class="card"><summary>Earlier guest request notes</summary><p class="preserved-answer">${esc(answers.requestApproach)}</p></details>`);
   notes.append(earlierNotes);
  }
  const stored=plan.guidedMoments||{};
@@ -132,7 +182,7 @@ export function mountGuidedPlanner({form,event,plan,school,esc,field,area,readCu
   if(review.hidden)return;
   const valuesFor=(root)=>[...root.querySelectorAll('input[name],select[name],textarea[name]')].filter(input=>input.type!=='hidden'&&input.value.trim()).map(input=>{
    const label=input.closest('label');
-   const name=label?.querySelector(':scope > span')?.textContent||[...label?.childNodes||[]].filter(node=>node.nodeType===3).map(node=>node.textContent).join('').trim()||input.name;
+   const name=(label?.querySelector('.private-music-sr')||label?.querySelector(':scope > span'))?.textContent||[...label?.childNodes||[]].filter(node=>node.nodeType===3).map(node=>node.textContent).join('').trim()||input.name;
    return `<dt>${esc(name)}</dt><dd>${esc(formatTime(input.value)||input.value)}</dd>`;
   }).join('');
   reviewBody.innerHTML=`<h3>Run of show</h3><ol>${timeline.map(item=>`<li><strong>${esc(formatTime(item.time)||'TBD')} · ${esc(item.detail||'Custom moment')}</strong>${item.music?`<div>Music · ${esc(item.music)}</div>`:''}${item.notes?`<div>DJ / MC · ${esc(item.notes)}</div>`:''}</li>`).join('')||'<li>Add your event moments to build the run of show.</li>'}</ol>`+

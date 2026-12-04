@@ -571,3 +571,22 @@ dialog .send-confirmation > input[type="checkbox"] {
 }
 
 .guided-booking-details{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:12px;margin:21px 0 0;padding:15px 0 0;border-top:1px solid #424b3c}.guided-booking-details dt{font-size:12px;color:var(--muted)}.guided-booking-details dd{margin:2px 0 0;overflow-wrap:anywhere}
+
+.private-music-preferences>label:last-child{grid-column:1/-1}
+.private-music-run,.private-music-memories,.private-music-links{margin-top:26px}
+.private-music-run table{table-layout:fixed}
+.private-music-run th:first-child{width:23%}
+.private-music-run tbody th{color:#e2e9dd;font-size:14px;letter-spacing:0}
+.private-music-run th,.private-music-run td{vertical-align:top;padding:12px 8px}
+.private-music-run textarea{min-height:69px;margin:0 0 5px}
+.private-music-run small{display:block;font-size:11px;line-height:1.45}
+.private-music-sr{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.private-music-mobile-label{display:none}
+.private-music-links textarea{min-height:80px}
+@media(max-width:760px){
+ .private-music-run table,.private-music-run tbody,.private-music-run tr,.private-music-run td,.private-music-run tbody th{display:block;width:100%}
+ .private-music-run thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+ .private-music-run tr{border:1px solid #424b3c;border-radius:8px;margin:0 0 10px;padding:10px}
+ .private-music-run td,.private-music-run tbody th{border:0;padding:5px 0}
+ .private-music-mobile-label{display:block;margin:0 0 5px;font-weight:650}
+}
