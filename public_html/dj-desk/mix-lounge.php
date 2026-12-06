@@ -19,7 +19,7 @@ $action = $_GET['action'] ?? 'manage';
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 $preview = ($_GET['preview'] ?? '') === '1';
 $publicRequest = !$preview && in_array($method, ['GET', 'HEAD'], true)
-    && in_array($action, ['player', 'audio', 'cover'], true);
+    && in_array($action, ['player', 'audio', 'cover', 'metadata'], true);
 $session = null;
 if (!$publicRequest) {
     if (empty($_COOKIE['dj_desk_session'])) {
@@ -76,6 +76,15 @@ if (!in_array($method, ['GET', 'HEAD'], true)) {
 }
 
 $mix = loadMix($storage, $id);
+if ($action === 'metadata') {
+    if (empty($mix['enabled']) || empty($mix['audio'])) {
+        mixFail(404, 'No mix is available.');
+    }
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode(['title' => $mix['title'], 'description' => $mix['description'], 'cover' => !empty($mix['cover']), 'tracks' => $mix['tracks']], JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
 if ($action === 'audio' || $action === 'cover') {
     if (!$preview && empty($mix['enabled'])) {
         mixFail(404, 'This mix is disabled.');
