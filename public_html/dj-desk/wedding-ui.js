@@ -1,3 +1,4 @@
+import {bindMonogram,monogramFields} from './monogram-ui.js?v=1';
 import {openSpeechGuide} from './speech-guide.js?v=184';
 import {includedWeddingCoverage} from './wedding-packages.js?v=181';
 import {timeField,bindTimeFields,readTime,writeTime,setTimeDisabled} from './time-input.js?v=180';
@@ -47,14 +48,7 @@ export function mountWedding({form,event,plan,admin,esc,field,area,changed}){
   `<div class="wide" id="couple-introduction"><h3>How should we introduce you?</h3>
    <label>Introduction style<select name="w_intro_style"><option value="">Choose a style</option>${introductionStyles.map(([key,label])=>`<option value="${key}" ${value('intro_style')===key?'selected':''}>${esc(label)}</option>`).join('')}</select></label>
    ${area('Exact introduction wording','wm_entrance_introduction',stored.moments.entrance?.details?.introduction??value('intro_exact'))}
-   </div><div class="wide"><h3>Wedding monogram</h3>
-   <label>Upload a monogram (optional)<input type="file" data-wedding-monogram accept="image/png,image/jpeg"></label>
-   <p class="hint">PNG or JPG, up to 2 MB. Save your draft to keep the image.</p>
-   <img data-monogram-preview alt="Wedding monogram preview" width="160" style="max-width:100%;max-height:160px;object-fit:contain" hidden>
-   <button type="button" class="secondary" data-remove-monogram hidden>Remove monogram</button>
-   <p role="status" data-monogram-status></p></div>`;
- let monogram=value('monogram');
- if(!/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+=*$/.test(monogram))monogram='';
+   </div>${monogramFields}`;
  function clock(key,time){return `<div class="moment-time" data-wedding-clock="${key}">${timeField('Time','',time)}</div>`;}
  function postDinnerClock(id,time,tbd,source,parent=false){
   const mode=source==='auto'||(!time&&!tbd)?'auto':'manual';
@@ -84,63 +78,7 @@ export function mountWedding({form,event,plan,admin,esc,field,area,changed}){
  form.innerHTML=`${sections[0]}${sections[1]}<section class="card"><h2>Your ceremony & reception moments</h2><p>Turn on the moments you want and use TBD where plans are undecided. Switching a moment off keeps its details and removes it from the active timeline.</p>${weddingMoments.map(spec=>{const m=stored.moments[spec.id]||{enabled:false,details:{}};if(spec.id==='ceremony')return ceremony(spec,m);return `<section class="wedding-moment" data-moment="${spec.id}"><label class="moment-switch"><span>${esc(spec.name)}<small class="moment-inclusion">${m.enabled?'Included in your celebration':'Not included'}</small></span><input type="checkbox" role="switch" aria-label="Include ${esc(spec.name)}" aria-controls="details-${spec.id}" ${m.enabled?'checked':''}><span class="switch-track" aria-hidden="true"></span></label><div class="wedding-moment-details" id="details-${spec.id}" ${m.enabled?'':'hidden'}><div class="grid">${momentTiming(spec,m)}${spec.id==='openDancing'?openDancingFields(m):spec.id==='cake'?cakeFields(m):spec.id==='specialDances'?parentDanceFields(m):spec.id==='dinner'?dinnerFields(m):spec.id==='firstDance'?firstDanceFields(m):(spec.id==='toasts'?`<input type="hidden" name="wm_toasts_music" value="${esc(m.music||'')}">`:spec.id==='cocktail'?cocktailMusic(m):area('Music / song / artist / version','wm_'+spec.id+'_music',m.music))+(spec.id==='toasts'?speakerTable(m):area('DJ / MC notes & exact cues','wm_'+spec.id+'_notes',spec.id==='secondDance'?(m.notes??'Join the couple for one more slow song. Every person who joins them on the dance floor right now brings them an extra year of marriage bliss!'):m.notes))+Object.entries(spec.fields).filter(([k])=>(spec.id!=='cocktail'||!['style','style_notes','arrival_music','end_time','end_tbd'].includes(k))&&(spec.id!=='toasts'||!['timing','speaker_rows'].includes(k))&&(spec.id!=='lastDance'||k!=='time_source')&&(spec.id!=='entrance'||k!=='introduction')).map(([k,label])=>area(esc(label),'wm_'+spec.id+'_'+k,m.details[k])).join('')}</div></div></section>`;}).join('')}</section>${sections[2]}<input type="hidden" name="mustPlay" value="${esc(plan.mustPlay||'')}"><input type="hidden" name="playlist" value="${esc(plan.playlist||'')}">${sections[5]}${sections[3]}${sections[4]}${Object.keys(plan.answers).length?`<details class="card"><summary>Earlier planner answers — kept for reference</summary>${Object.entries(plan.answers).map(([k,v])=>`<h3>${esc(k)}</h3><p class="preserved-answer">${esc(v)}</p>`).join('')}</details>`:''}<section class="card"><h2>Additional moments</h2><p>Use this only for activities not already listed above — for example, an anniversary surprise or a cultural tradition. Existing custom entries are preserved; you can remove a duplicate after moving its details into a listed moment.</p><div id="moments"></div><button class="secondary" id="addMoment" type="button">＋ Add an additional moment</button></section><section class="card"><h2>At a glance</h2><div id="weddingSchedule" aria-live="polite"></div></section><div class="actions"><button type="submit" name="draft">Save draft</button><button class="secondary" type="submit" name="submit">Submit for DJ review</button><small id="planState">${plan.version?'Saved planner · version '+plan.version:'No draft saved yet'}</small></div>`;
 for(const key of ['ceremony','cocktail'])form.querySelector('[data-moment="'+key+'"]').hidden=!coverage[key];
   form.querySelector('[data-speech-guide]').onclick=event=>openSpeechGuide(event.currentTarget);
- const monogramInput=form.querySelector('[data-wedding-monogram]');
- const monogramPreview=form.querySelector('[data-monogram-preview]');
- const monogramStatus=form.querySelector('[data-monogram-status]');
- const removeMonogram=form.querySelector('[data-remove-monogram]');
- function showMonogram(){
-  monogramPreview.hidden=removeMonogram.hidden=!monogram;
-  if(monogram)monogramPreview.src=monogram;
-  else monogramPreview.removeAttribute('src');
- }
- monogramInput.addEventListener('change',()=>{
-  const file=monogramInput.files[0];
-  monogramInput.setCustomValidity('');
-  if(!file)return;
-  const reject=message=>{
-   monogramInput.value='';
-   monogramInput.setCustomValidity('');
-   monogramStatus.textContent=message;
-  };
-  if(!['image/png','image/jpeg'].includes(file.type)||file.size>2097152){
-   reject('Choose a PNG or JPG up to 2 MB.');
-   return;
-  }
-  monogramInput.setCustomValidity('Wait for the monogram preview before saving.');
-  monogramStatus.textContent='Preparing preview…';
-  const reader=new FileReader();
-  reader.onerror=()=>{
-   if(monogramInput.files[0]===file)reject('This image could not be read. Choose another file.');
-  };
-  reader.onload=async()=>{
-   const image=new Image();
-   image.src=reader.result;
-   try{await image.decode();}catch{
-    if(monogramInput.files[0]===file)reject('This image could not be opened. Choose another file.');
-    return;
-   }
-   if(monogramInput.files[0]!==file)return;
-   if(image.naturalWidth>4096||image.naturalHeight>4096){
-    reject('Choose a monogram up to 4096 pixels per side.');
-    return;
-   }
-   monogram=reader.result;
-   monogramInput.setCustomValidity('');
-   showMonogram();
-   monogramStatus.textContent='Monogram ready. Save your draft to keep it.';
-   changed();
-  };
-  reader.readAsDataURL(file);
- });
- removeMonogram.onclick=()=>{
-  monogram='';
-  monogramInput.value='';
-  monogramInput.setCustomValidity('');
-  showMonogram();
-  monogramStatus.textContent='Monogram removed. Save your draft to keep this change.';
-  changed();
- };
- showMonogram();
+ const readMonogram=bindMonogram(form,plan.monogram??value('monogram'),changed);
  const speakerBody=form.querySelector('[data-speaker-rows]'),speakerValue=form.elements.wm_toasts_speaker_rows;
  const syncSpeakers=()=>{speakerValue.value=JSON.stringify([...speakerBody.rows].map(row=>Object.fromEntries([...row.querySelectorAll('input')].map(input=>[input.dataset.speakerField,input.value.trim()]))).filter(row=>Object.values(row).some(Boolean)));};
  function addSpeaker(data={},focus=false){const row=document.createElement('tr');for(const [key,label] of [['name','Name'],['title','Title (if applicable)'],['relationship','Relationship to the couple']]){const cell=row.insertCell(),input=document.createElement('input');input.type='text';input.maxLength=200;input.dataset.speakerField=key;input.setAttribute('aria-label',label);input.placeholder=label;input.value=data[key]||'';input.addEventListener('input',syncSpeakers);cell.append(input);}const cell=row.insertCell(),remove=document.createElement('button');remove.type='button';remove.className='secondary';remove.textContent='Remove';remove.onclick=()=>{row.remove();if(!speakerBody.rows.length)addSpeaker();syncSpeakers();changed();};cell.append(remove);speakerBody.append(row);if(focus)row.querySelector('input').focus();}
@@ -228,7 +166,7 @@ for(const key of ['ceremony','cocktail'])form.querySelector('[data-moment="'+key
  };
  for(const [name,help]of Object.entries(introductionHelp)){const input=form.elements[name];input.placeholder=help.example;const hint=document.createElement('small');hint.className='input-guidance';hint.id=name+'-guidance';hint.textContent=help.hint;input.setAttribute('aria-describedby',hint.id);input.before(hint);}
  function readClock(key){return readTime(form.querySelector(`[data-wedding-clock="${key}"]`));}
- function read(){const values={...readWeddingContactDetails(form.elements),monogram,intro_style:form.elements.w_intro_style.value},moments={};for(const [key] of brideAndGroom)values[key]=form.elements['w_'+key].value.trim();for(const s of weddingSections)for(const k of Object.keys(s.fields)){if(k==='dj_arrival')continue;values[k]=timed.has(k)?readClock('value_'+k):form.elements['w_'+k].value;}for(const spec of weddingMoments){const row=form.querySelector(`[data-moment="${spec.id}"]`);moments[spec.id]={enabled:spec.id==='ceremony'?form.elements.ceremonyCoverage.value==='Yes':row.querySelector('[role=switch]').checked,time:spec.id==='specialDances'?(stored.moments[spec.id]?.time||''):readClock('moment_'+spec.id),timeTbd:spec.id==='specialDances'?(stored.moments[spec.id]?.timeTbd||false):row.querySelector('[data-time-tbd]').checked,music:form.elements['wm_'+spec.id+'_music'].value,notes:form.elements['wm_'+spec.id+'_notes'].value,details:Object.fromEntries(Object.keys(spec.fields).map(k=>[k,spec.id==='openDancing'&&k==='styles'?[...row.querySelectorAll('[name=wm_openDancing_styles]:checked')].map(input=>input.value).join('\n'):['dinner','cocktail','ceremony'].includes(spec.id)&&k==='end_time'?readClock(spec.id+'_end'):['dinner','cocktail','ceremony'].includes(spec.id)&&k==='end_tbd'?(row.querySelector('[data-'+spec.id+'-end-tbd]').checked?'Yes':'No'):['dinner','specialDances'].includes(spec.id)&&k.endsWith('_enabled')?(form.elements['wm_'+spec.id+'_'+k].checked?'Yes':'No'):spec.id==='ceremony'&&k==='guest_arrival'?readClock('ceremony_guests'):spec.id==='ceremony'&&k==='guest_arrival_tbd'?(row.querySelector('[data-ceremony-guests-tbd]').checked?'Yes':'No'):form.elements['wm_'+spec.id+'_'+k].value]))};}moments.toasts.details.time_source=toastTimeSource;moments.specialDances.details.placement=form.elements.wm_specialDances_placement.value;for(const id of ['secondDance','openDancing','cake','openDancing2'])moments[id].details.time_source=postDinnerValues(id).source;for(const part of ['father','mother']){const cue=postDinnerValues(part+'Dance');Object.assign(moments.specialDances.details,{[part+'_time']:cue.time,[part+'_time_tbd']:cue.tbd?'Yes':'No',[part+'_time_source']:cue.source});}const cake=moments.cake;moments.openDancing.details.end_time=cake.enabled&&!cake.timeTbd?cake.time:'';return {values,moments};}
+ function read(){const values={...readWeddingContactDetails(form.elements),monogram:readMonogram(),intro_style:form.elements.w_intro_style.value},moments={};for(const [key] of brideAndGroom)values[key]=form.elements['w_'+key].value.trim();for(const s of weddingSections)for(const k of Object.keys(s.fields)){if(k==='dj_arrival')continue;values[k]=timed.has(k)?readClock('value_'+k):form.elements['w_'+k].value;}for(const spec of weddingMoments){const row=form.querySelector(`[data-moment="${spec.id}"]`);moments[spec.id]={enabled:spec.id==='ceremony'?form.elements.ceremonyCoverage.value==='Yes':row.querySelector('[role=switch]').checked,time:spec.id==='specialDances'?(stored.moments[spec.id]?.time||''):readClock('moment_'+spec.id),timeTbd:spec.id==='specialDances'?(stored.moments[spec.id]?.timeTbd||false):row.querySelector('[data-time-tbd]').checked,music:form.elements['wm_'+spec.id+'_music'].value,notes:form.elements['wm_'+spec.id+'_notes'].value,details:Object.fromEntries(Object.keys(spec.fields).map(k=>[k,spec.id==='openDancing'&&k==='styles'?[...row.querySelectorAll('[name=wm_openDancing_styles]:checked')].map(input=>input.value).join('\n'):['dinner','cocktail','ceremony'].includes(spec.id)&&k==='end_time'?readClock(spec.id+'_end'):['dinner','cocktail','ceremony'].includes(spec.id)&&k==='end_tbd'?(row.querySelector('[data-'+spec.id+'-end-tbd]').checked?'Yes':'No'):['dinner','specialDances'].includes(spec.id)&&k.endsWith('_enabled')?(form.elements['wm_'+spec.id+'_'+k].checked?'Yes':'No'):spec.id==='ceremony'&&k==='guest_arrival'?readClock('ceremony_guests'):spec.id==='ceremony'&&k==='guest_arrival_tbd'?(row.querySelector('[data-ceremony-guests-tbd]').checked?'Yes':'No'):form.elements['wm_'+spec.id+'_'+k].value]))};}moments.toasts.details.time_source=toastTimeSource;moments.specialDances.details.placement=form.elements.wm_specialDances_placement.value;for(const id of ['secondDance','openDancing','cake','openDancing2'])moments[id].details.time_source=postDinnerValues(id).source;for(const part of ['father','mother']){const cue=postDinnerValues(part+'Dance');Object.assign(moments.specialDances.details,{[part+'_time']:cue.time,[part+'_time_tbd']:cue.tbd?'Yes':'No',[part+'_time_source']:cue.source});}const cake=moments.cake;moments.openDancing.details.end_time=cake.enabled&&!cake.timeTbd?cake.time:'';return {values,moments};}
  function formatTime(time){const [h,min]=time.split(':');return `${Number(h)%12||12}:${min} ${Number(h)<12?'AM':'PM'}`;}
  function schedule(){syncToastTiming();syncPostDinner();const data=read(),active=weddingMoments.filter(s=>data.moments[s.id].enabled);if(data.moments.specialDances.details.placement==='before'){const parent=active.findIndex(s=>s.id==='specialDances'),dinner=active.findIndex(s=>s.id==='dinner');if(parent>dinner&&dinner>=0)active.splice(dinner,0,...active.splice(parent,1));}function timing(spec){const m=data.moments[spec.id];if(m.time&&!m.timeTbd){const estimated=Object.hasOwn(postDinnerOffsets,spec.id)&&m.details.time_source==='auto';const end=spec.id==='openDancing'&&m.details.end_time?' – '+formatTime(m.details.end_time):'';return {label:(estimated?'Est. ':'')+formatTime(m.time)+end+(spec.id==='toasts'&&m.details.timing?' · '+m.details.timing.toLowerCase():'')+(['dinner','cocktail','ceremony'].includes(spec.id)?(m.details.end_time&&m.details.end_tbd!=='Yes'?' – '+formatTime(m.details.end_time):' – end TBD'):''),estimated};}if(!m.timeTbd){const estimate=receptionEstimate(data.values.reception_start,spec.id);if(estimate)return {label:'Est. '+formatTime(estimate.time)+(estimate.dayOffset?' (next day)':''),estimated:true};}return {label:Object.hasOwn(receptionOffsets,spec.id)||['specialDances','cake','openDancing'].includes(spec.id)?'DJ will coordinate':'TBD',estimated:false};}
  for(const spec of weddingMoments){const hint=form.querySelector(`[data-moment="${spec.id}"] .deferred-time-hint`);if(hint){const t=timing(spec);hint.textContent=t.estimated?t.label+' — a starting estimate; DJ will confirm.':t.label==='DJ will coordinate'?'The DJ will coordinate this timing. You can add a time later.':'Planned time: '+t.label;}}

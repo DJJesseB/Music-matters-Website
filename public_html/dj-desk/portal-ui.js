@@ -1,3 +1,4 @@
+import {bindMonogram,monogramFields} from './monogram-ui.js?v=1';
 import {mountPlannerMusic} from './music-ui.js?v=180';
 import {chooseEvent} from './event-picker.js?v=180';
 import {mountSchool} from './school-ui.js?v=181';
@@ -6,11 +7,11 @@ import {schoolFields} from './school-schema.js?v=180';
 import {depositPolicy,calculateDeposit} from './pricing.js?v=180';
 import {mountPackageSummary} from './package-ui.js?v=221';
 import {timeField,bindTimeFields,readTime} from './time-input.js?v=180';
-import {mountWedding} from './wedding-ui.js?v=193';
-import {bindPlaybookButton} from './playbook.js?v=2';
+import {mountWedding} from './wedding-ui.js?v=194';
+import {bindPlaybookButton} from './playbook.js?v=3';
 import {mountContracts} from './contracts-ui.js?v=231';
 import {stripePaymentUrl} from './stripe-ui.js?v=183';
-import {mountSchoolInvoices,showSchoolInvoice} from './school-invoice-ui.js?v=235';
+import {mountSchoolInvoices,showSchoolInvoice} from './school-invoice-ui.js?v=236';
 
 const privateEventSuggestions = {
  contacts: 'Example: Alex, party host, 555-0102. Sam, venue contact, 555-0134.',
@@ -340,6 +341,12 @@ const prefix=(admin?'admin':'portal')+'/events/'+id;const {event:e,fields,musicR
  const activeGuidedKeys=new Set(Object.keys(p.guidedMoments||{}));
  (p.timeline||[]).filter(item=>!guided||!activeGuidedKeys.has(item.guidedMoment)).forEach(moment);
  const controller=guided?mountGuidedPlanner({form,event:e,plan:p,school,esc,field,area,readCustomTimeline:readTimeline}):null;
+ let readMonogram;
+ if(!weddingController){
+  const monogramTarget=form.querySelector(controller?'[data-section="guided-0"]':'section .grid');
+  monogramTarget.insertAdjacentHTML('beforeend',monogramFields);
+  readMonogram=bindMonogram(form,p.monogram??p.wedding?.values?.monogram,changed);
+ }
  document.querySelector('#addMoment').onclick=()=>{if(moments.children.length<50){moment();changed();moments.lastElementChild.querySelector('[name=detail]').focus();}};
  form.addEventListener('input',changed);
  if(!guided)disclosePlannerSections(form);
@@ -352,7 +359,7 @@ const prefix=(admin?'admin':'portal')+'/events/'+id;const {event:e,fields,musicR
    workspace.querySelector('[name=email]')?.focus({preventScroll:true});
   }
  }
- form.onsubmit=async event=>{event.preventDefault();const f=new FormData(form),payload={version:p.version,answers:{},mustPlay:f.get('mustPlay')??p.mustPlay??'',doNotPlay:f.get('doNotPlay')??p.doNotPlay??'',playlist:f.get('playlist'),submitted:event.submitter?.name==='submit',timeline:controller?controller.activeTimeline():readTimeline()};if(controller){if(payload.timeline.length>50){controller.revealMoments();message('Keep the timeline to 50 moments before saving.',true);return;}payload.guidedMoments=controller.read();}if(weddingController){payload.wedding=weddingController.read();payload.answers=p.answers;}else {payload.answers={...p.answers};for(const k of answerKeys){if(f.has('answer_'+k))payload.answers[k]=f.get('answer_'+k);}}const buttons=form.querySelectorAll('[type=submit]');buttons.forEach(b=>b.disabled=true);if(controller)form.inert=true;try{const data=await api(prefix+'/plan','PUT',payload);p=data.plan;const savedNotice=app.querySelector('[data-planner-save-status]');if(savedNotice)savedNotice.textContent='Planner: '+data.event.plannerStatus;onDirty(false);document.querySelector('#planHint').textContent=p.submitted?'Submitted for DJ review. Saving a new draft reopens your planner.':'Draft saved. Submit when your plans are ready for DJ review.';document.querySelector('#planState').textContent=(payload.submitted?'Submitted for DJ review':'Draft saved')+' · Last saved '+new Date(p.savedAt).toLocaleString();message(payload.submitted?'Your planner is ready for DJ review.':'Your draft has been saved.');}catch(err){message(err.message,true,err.field);}finally{buttons.forEach(b=>b.disabled=false);if(controller)form.inert=false;}};
+ form.onsubmit=async event=>{event.preventDefault();const f=new FormData(form),payload={version:p.version,answers:{},mustPlay:f.get('mustPlay')??p.mustPlay??'',doNotPlay:f.get('doNotPlay')??p.doNotPlay??'',playlist:f.get('playlist'),submitted:event.submitter?.name==='submit',timeline:controller?controller.activeTimeline():readTimeline()};if(controller){if(payload.timeline.length>50){controller.revealMoments();message('Keep the timeline to 50 moments before saving.',true);return;}payload.guidedMoments=controller.read();}if(weddingController){payload.wedding=weddingController.read();payload.answers=p.answers;}else {payload.monogram=readMonogram();payload.answers={...p.answers};for(const k of answerKeys){if(f.has('answer_'+k))payload.answers[k]=f.get('answer_'+k);}}const buttons=form.querySelectorAll('[type=submit]');buttons.forEach(b=>b.disabled=true);if(controller)form.inert=true;try{const data=await api(prefix+'/plan','PUT',payload);p=data.plan;const savedNotice=app.querySelector('[data-planner-save-status]');if(savedNotice)savedNotice.textContent='Planner: '+data.event.plannerStatus;onDirty(false);document.querySelector('#planHint').textContent=p.submitted?'Submitted for DJ review. Saving a new draft reopens your planner.':'Draft saved. Submit when your plans are ready for DJ review.';document.querySelector('#planState').textContent=(payload.submitted?'Submitted for DJ review':'Draft saved')+' · Last saved '+new Date(p.savedAt).toLocaleString();message(payload.submitted?'Your planner is ready for DJ review.':'Your draft has been saved.');}catch(err){message(err.message,true,err.field);}finally{buttons.forEach(b=>b.disabled=false);if(controller)form.inert=false;}};
  const savedNotice=document.createElement('p');savedNotice.className='planner-save-status';savedNotice.dataset.plannerSaveStatus='';savedNotice.textContent='Planner: '+e.plannerStatus;app.querySelector('.client-plan-intro').append(savedNotice);
  if(admin){const refresh=async()=>{const a=await api(prefix+'/access');const target=document.querySelector('#members');target.innerHTML=a.members.map(m=>`<div class="event"><span>${esc(m.email)}${m.accessMode==='contract'?' · Contract signing only':' · Planner access'}</span><button type="button" class="secondary" data-email="${esc(m.email)}">Revoke access</button></div>`).join('')||'<p>No client accounts have access yet.</p>';target.querySelectorAll('button').forEach(b=>b.onclick=async()=>{try{await api(prefix+'/access','DELETE',{email:b.dataset.email});await refresh();message('Client access revoked.');}catch(err){message(err.message,true,err.field);}});};await refresh();document.querySelector('#access').onsubmit=async event=>{event.preventDefault();try{const email=event.currentTarget.elements.email.value,workspace=app.querySelector('#contractWorkspace'),signer=workspace?.querySelector('#issueContract [name=email]'),other=workspace?.dataset.primaryEmail&&email.toLowerCase()!==workspace.dataset.primaryEmail;const r=await api(prefix+'/access','POST',{email,...(other?{scope:'contract',name:signer?.selectedOptions[0]?.textContent.split(' — ')[0]||email}:{})});const target=document.querySelector('#invitation');target.textContent=r.message;if(r.token){const input=document.createElement('input');input.readOnly=true;input.setAttribute('aria-label','Private invitation link');const appUrl=(location.origin+location.pathname).replace(/index\.(php|html)$/i,'');input.value=appUrl+'#invite/'+r.token;target.append(input);}await refresh();}catch(err){message(err.message,true,err.field);}};}
  }

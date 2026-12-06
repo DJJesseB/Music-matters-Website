@@ -1147,6 +1147,20 @@ if (preg_match('#^(admin|portal)/events/([a-f0-9-]+)/plan$#', $path, $m)) {
             ];
         }
 
+        $printPackage = [];
+        if ($m[1] === 'admin' && ($_GET['view'] ?? '') === 'playbook') {
+            $settingsTable = DJ_Database::get_table_name('music_request_settings');
+            $token = DJ_Database::get_var("SELECT token FROM $settingsTable WHERE event_id = ?", [$id]);
+            $qrImage = $token ? 'data:image/svg+xml;base64,' . base64_encode(dj_request_qr($baseUrl, $token)) : null;
+            $schoolInvoice = null;
+            if (($event['type'] ?? '') === 'School dance') {
+                require_once __DIR__ . '/SchoolInvoices.php';
+                [$invoiceTable] = dj_school_invoice_tables();
+                $schoolInvoice = dj_school_current_invoice($invoiceTable, $id);
+            }
+            $printPackage = ['printPackage' => ['schoolInvoice' => $schoolInvoice, 'requestQr' => $qrImage]];
+        }
+
         json_response([
             'event' => $event,
             'fields' => [
@@ -1156,7 +1170,7 @@ if (preg_match('#^(admin|portal)/events/([a-f0-9-]+)/plan$#', $path, $m)) {
             ],
             'plan' => $plan,
             'musicRequests' => $musicRequests
-        ]);
+        ] + $printPackage);
     } elseif ($method === 'PUT') {
         $row = DJ_Database::get_row("SELECT * FROM $plans_table WHERE event_id = ?", [$id]);
         $oldVersion = $row ? (int)$row['version'] : 0;
@@ -1164,9 +1178,11 @@ if (preg_match('#^(admin|portal)/events/([a-f0-9-]+)/plan$#', $path, $m)) {
             json_error('This planner changed. Reload before saving.', 409);
         }
 
-        $weddingValues = $input['wedding']['values'] ?? null;
-        if (is_array($weddingValues) && array_key_exists('monogram', $weddingValues)) {
-            $monogram = $weddingValues['monogram'];
+        $weddingValues = $input['wedding']['values'] ?? [];
+        $hasWeddingMonogram = is_array($weddingValues) && array_key_exists('monogram', $weddingValues);
+        $monograms = array_intersect_key($input, ['monogram' => true]);
+        if ($hasWeddingMonogram) $monograms[] = $weddingValues['monogram'];
+        foreach ($monograms as $monogram) {
             if ($monogram !== '') {
                 if (!is_string($monogram) || strlen($monogram) > 2796230
                     || !preg_match('#^data:(image/(?:png|jpeg));base64,#D', $monogram, $format)) {
@@ -1181,10 +1197,14 @@ if (preg_match('#^(admin|portal)/events/([a-f0-9-]+)/plan$#', $path, $m)) {
             }
         }
 
-        if ($row && is_array($input['wedding']['values'] ?? null)) {
+        if ($row) {
             $previous = json_decode($row['body'], true);
-            if (is_array($previous['wedding']['values'] ?? null)) {
+            if (is_array($input['wedding']['values'] ?? null) && is_array($previous['wedding']['values'] ?? null)) {
                 $input['wedding']['values'] += $previous['wedding']['values'];
+            }
+            if (!$hasWeddingMonogram && !array_key_exists('monogram', $input)) {
+                $monogram = $previous['monogram'] ?? $previous['wedding']['values']['monogram'] ?? null;
+                if ($monogram !== null) $input['monogram'] = $monogram;
             }
         }
 
@@ -2099,6 +2119,10 @@ if (preg_match('#^admin/events/([a-f0-9-]+)/music/requests/([a-f0-9-]+)$#', $pat
     ]);
 }
 
+function dj_request_qr(string $baseUrl, string $token): string {
+    return DJ_QRCode::svg("{$baseUrl}/#music/{$token}", 320, 4);
+}
+
 if (preg_match('#^admin/events/([a-f0-9-]+)/music/qr$#', $path, $m)) {
     require_db();
     require_admin();
@@ -2110,8 +2134,7 @@ if (preg_match('#^admin/events/([a-f0-9-]+)/music/qr$#', $path, $m)) {
         json_error('QR not available', 404);
     }
 
-    $guestUrl = "{$baseUrl}/#music/{$s['token']}";
-    $svg = DJ_QRCode::svg($guestUrl, 320, 4);
+    $svg = dj_request_qr($baseUrl, $s['token']);
 
     header('Content-Type: image/svg+xml');
     header('Content-Disposition: inline; filename="event-music-qr.svg"');
