@@ -67,7 +67,7 @@
         if (!styles) {
             styles = document.createElement('link');
             styles.rel = 'stylesheet';
-            styles.href = '/mix-lounge-mini.css?v=1';
+            styles.href = '/mix-lounge-mini.css?v=2';
             document.head.append(styles);
         }
         const widget = document.createElement('section');
