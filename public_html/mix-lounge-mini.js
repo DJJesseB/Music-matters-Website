@@ -43,7 +43,7 @@
         storeState(null);
         const focusTarget = opener;
         remove();
-        if (focusTarget?.isConnected) focusTarget.focus();
+        if (focusTarget?.isConnected) focusTarget.focus({preventScroll: true});
     }
 
     function remove() {
@@ -61,7 +61,7 @@
 
     function show(state = {}, focus = false) {
         if (panel) {
-            if (focus) panel.querySelector('.mix-mini-expand').focus();
+            if (focus) panel.querySelector('.mix-mini-expand').focus({preventScroll: true});
             return;
         }
         if (!styles) {
@@ -161,7 +161,7 @@
         setExpanded();
         syncTracks();
         media.src = mixUrl + '&action=audio';
-        if (focus) expand.focus();
+        if (focus) expand.focus({preventScroll: true});
 
         fetch(mixUrl + '&action=metadata').then(response => {
             if (!response.ok) throw new Error('Mix unavailable');
