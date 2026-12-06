@@ -179,6 +179,61 @@ DJ_GoogleCalendar::route($path, $method, $input);
 require_once __DIR__ . '/RetainerCheckout.php';
 DJ_RetainerCheckout::route($path, $method, $config);
 
+// Private Social Media drafts, stored in the Desk database and never auto-published.
+if (strpos($path, 'admin/social-posts') === 0) {
+    require_db();
+    require_admin();
+    $posts = DJ_Database::get_table_name('social_posts');
+    DJ_Database::pdo()->exec("CREATE TABLE IF NOT EXISTS $posts (
+        id varchar(64) NOT NULL PRIMARY KEY,
+        platform varchar(16) NOT NULL,
+        planned_date date NOT NULL,
+        title varchar(120) NOT NULL,
+        caption text NULL,
+        media text NULL,
+        is_published integer NOT NULL DEFAULT 0,
+        created_at datetime NOT NULL,
+        updated_at datetime NOT NULL
+    )");
+    if ($path === 'admin/social-posts' && $method === 'GET') {
+        json_response(DJ_Database::get_results("SELECT * FROM $posts ORDER BY planned_date ASC, created_at DESC"));
+    }
+    if ($path === 'admin/social-posts' && $method === 'POST') {
+        $platform = (string)($input['platform'] ?? '');
+        $plannedDate = (string)($input['planned_date'] ?? '');
+        $title = trim((string)($input['title'] ?? ''));
+        $validDate = static function($value) { $d = DateTimeImmutable::createFromFormat('!Y-m-d', $value); return $d && $d->format('Y-m-d') === $value; };
+        if (!in_array($platform, ['Facebook','TikTok','Both'], true)) json_error('Choose a valid platform', 400, 'platform');
+        if (!$validDate($plannedDate)) json_error('Choose a valid planned date', 400, 'planned_date');
+        if ($title === '' || mb_strlen($title) > 120) json_error('Enter a post idea (120 characters maximum)', 400, 'title');
+        $id = DJ_Database::uuid();
+        $now = DJ_Database::now();
+        DJ_Database::insert($posts, [
+            'id'=>$id, 'platform'=>$platform, 'planned_date'=>$plannedDate, 'title'=>$title,
+            'caption'=>substr(trim((string)($input['caption'] ?? '')),0,10000),
+            'media'=>substr(trim((string)($input['media'] ?? '')),0,2000),
+            'is_published'=>0, 'created_at'=>$now, 'updated_at'=>$now
+        ]);
+        json_response(['id'=>$id, 'ok'=>true], 201);
+    }
+    if (preg_match('#^admin/social-posts/([a-f0-9-]+)$#', $path, $postMatch)) {
+        $existing = DJ_Database::get_row("SELECT id FROM $posts WHERE id = ?", [$postMatch[1]]);
+        if (!$existing) json_error('Post idea not found', 404);
+        if ($method === 'PUT') {
+            if (!array_key_exists('is_published', $input)) json_error('Post status is required');
+            $published = filter_var($input['is_published'], FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
+            if ($published === null) json_error('Invalid post status');
+            DJ_Database::update($posts, ['is_published'=>$published ? 1 : 0, 'updated_at'=>DJ_Database::now()], ['id'=>$postMatch[1]]);
+            json_response(['ok'=>true]);
+        }
+        if ($method === 'DELETE') {
+            DJ_Database::delete($posts, ['id'=>$postMatch[1]]);
+            json_response(['ok'=>true]);
+        }
+    }
+    json_error('Unsupported social post request', 405);
+}
+
 // Private business ledger; created lazily so existing installations migrate safely.
 if (strpos($path, 'admin/finance') === 0) {
     require_db();
