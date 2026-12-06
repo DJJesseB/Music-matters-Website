@@ -2286,22 +2286,76 @@ if ($path === 'intake/requests' && $method === 'POST') {
 
     unset($input['inquiryHistory'], $input['informationRequest'], $input['travelReview'], $input['holdUntil'], $input['declineResponse']);
     $input = array_replace($input, DJ_InquiryReview::details($input));
+    $schoolInquiry = ($input['type'] ?? '') === 'School dance';
+    if ($schoolInquiry) {
+        $email = is_string($input['email'] ?? null) ? trim($input['email']) : '';
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            json_error('Enter a valid email address.', 422, 'email');
+        }
+        $input['email'] = $email;
+        foreach (['name' => 'contact name', 'organization' => 'school or organization'] as $field => $label) {
+            $value = is_string($input[$field] ?? null) ? trim($input[$field]) : '';
+            if ($value === '' || !preg_match('/^.{1,300}$/usD', $value)) {
+                json_error("Enter your $label (up to 300 characters).", 422, $field);
+            }
+            $input[$field] = preg_replace('/\s+/u', ' ', $value);
+        }
+        $requestedDate = preg_match('/^\d{4}-\d{2}-\d{2}$/D', $input['date'])
+            ? DateTimeImmutable::createFromFormat('!Y-m-d', $input['date'])
+            : false;
+        if (!$requestedDate || $requestedDate->format('Y-m-d') !== $input['date']) {
+            json_error('Enter a valid event date.', 422, 'date');
+        }
+        $guests = filter_var($input['guests'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 100000]]);
+        if ($guests === false) {
+            json_error('Enter the expected number of guests.', 422, 'guests');
+        }
+        $input['guests'] = $guests;
+        if (($input['demo'] ?? false) !== true) {
+            json_error('Confirm that your event details are accurate.', 422, 'demo');
+        }
+    }
+
     if (empty($input['quote']) || !is_array($input['quote'])) {
         $input['quote'] = synthesize_quote($input);
     }
 
     $id = DJ_Database::uuid();
-    DJ_Database::insert($reqs_table, [
-        'id' => $id,
-        'submission_key' => $key,
-        'body' => json_encode($input),
-        'state' => DJ_InquiryReview::missing($input) ? 'Pending' : 'Ready for review',
-        'event_id' => null,
-        'version' => 1,
-        'created_at' => DJ_Database::now()
-    ]);
+    try {
+        DJ_Database::insert($reqs_table, [
+            'id' => $id,
+            'submission_key' => $key,
+            'body' => json_encode($input, JSON_THROW_ON_ERROR),
+            'state' => DJ_InquiryReview::missing($input) ? 'Pending' : 'Ready for review',
+            'event_id' => null,
+            'version' => 1,
+            'created_at' => DJ_Database::now()
+        ]);
+    } catch (PDOException $error) {
+        // Another copy of this submission may have saved while validation was running.
+        if ((string)$error->getCode() === '23000') {
+            $existing = DJ_Database::get_row("SELECT id FROM $reqs_table WHERE submission_key = ?", [$key]);
+            if ($existing) {
+                json_response(['reference' => $existing['id'], 'status' => 'Awaiting admin review']);
+            }
+        }
+        throw $error;
+    }
 
-    json_response(['reference' => $id, 'status' => 'Awaiting admin review']);
+    $response = ['reference' => $id, 'status' => 'Awaiting admin review'];
+    if ($schoolInquiry) {
+        $response['receiptEmailAccepted'] = false;
+        try {
+            require_once __DIR__ . '/SchoolInquiryReceipt.php';
+            $response['receiptEmailAccepted'] = DJ_SchoolInquiryReceipt::send($id, $input);
+        } catch (Throwable $error) {
+            error_log('School inquiry receipt error for ' . $id . ' (' . get_class($error) . ')');
+        }
+        if (!$response['receiptEmailAccepted']) {
+            error_log('School inquiry receipt was not accepted for ' . $id);
+        }
+    }
+    json_response($response);
 }
 
 if (preg_match('#^intake/requests/([a-f0-9-]+)/details$#D', $path, $match) && $method === 'POST') {

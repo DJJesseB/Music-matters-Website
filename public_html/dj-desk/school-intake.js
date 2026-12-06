@@ -54,5 +54,41 @@ export function schoolIntake({body,key,api,app,head,esc,field,area,money,message
     }catch(err){form.querySelector('[data-quote]').textContent=err.message;}
   }
   form.addEventListener('input',render);form.addEventListener('change',render);render();
-  form.onsubmit=async event=>{event.preventDefault();const button=form.querySelector('[type=submit]');button.disabled=true;try{const data=Object.fromEntries(new FormData(form));const packageSelection=selection();const quote=quoteSchoolPackage(packageSelection);if(el.prom.value==='Yes'){data.notes=[data.notes,'Prom details for custom quote: '+data.promDetails].filter(Boolean).join('\n\n');}const result=await api('intake/requests','POST',{...data,key,type:'School dance',prom:el.prom.value==='Yes',guests:Number(el.guests.value),demo:el.demo.checked,selection:packageSelection,quote});app.innerHTML=head('REQUEST RECEIVED','Your school event date is awaiting DJ review.','Thank you! Your inquiry has been submitted to DJ Jesse B.')+'<section class="card"><p>Reference: <b>'+esc(result.reference)+'</b></p><p>Next: DJ Jesse B will review your event details and availability. Prom inquiries receive a custom quote before contract preparation.</p><a class="button secondary" href="#inquire">Back to event selection</a></section>';message('Your school event request has been saved for admin review.');}catch(err){message(err.message,true,err.field);button.disabled=false;}};
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    const button=form.querySelector('[type=submit]');
+    button.disabled=true;
+    try{
+      const data=Object.fromEntries(new FormData(form));
+      const packageSelection=selection();
+      const quote=quoteSchoolPackage(packageSelection);
+      const prom=el.prom.value==='Yes';
+      if(prom){
+        data.notes=[data.notes,'Prom details for custom quote: '+data.promDetails].filter(Boolean).join('\n\n');
+      }
+      const result=await api('intake/requests','POST',{
+        ...data,key,type:'School dance',prom,guests:Number(el.guests.value),demo:el.demo.checked,selection:packageSelection,quote
+      });
+      const receipt=result.receiptEmailAccepted===true
+        ? '<p>We sent a confirmation email to <strong>'+esc(data.email.trim())+'</strong>.</p>'
+        : result.receiptEmailAccepted===false
+          ? '<p>We couldn’t send the confirmation email right now. Your request is saved.</p>'
+          : '';
+      const next=prom
+        ? 'Prom inquiries receive a custom quote before contract preparation.'
+        : '';
+      app.innerHTML=head('REQUEST RECEIVED','Your school event date is awaiting DJ review.','Thank you! Your inquiry has been submitted to DJ Jesse B.')+`
+        <section class="card">
+          <p>Reference: <b>${esc(result.reference)}</b></p>
+          ${receipt}
+          <p>Please give DJ Jesse B up to 24 hours to review your request and respond. Keep an eye on your inbox and check your spam or junk folder if you don’t see his reply.</p>
+          ${next?'<p>'+next+'</p>':''}
+          <a class="button secondary" href="#inquire">Back to event selection</a>
+        </section>`;
+      message('Your school event request has been saved for admin review.');
+    }catch(err){
+      message(err.message,true,form.elements.namedItem(err.field)||err.field);
+      button.disabled=false;
+    }
+  };
  }
