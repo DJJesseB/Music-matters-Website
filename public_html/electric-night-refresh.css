@@ -135,14 +135,9 @@ footer .footer-faq{row-gap:14px}
   .footer-faq :is(.reviews-footer-link,.faq-launch,.gig-log-link){transition:none}
 }
 
-.site-header .header-listen{
-  display:inline-flex;align-items:center;justify-content:center;min-height:46px;
-  padding:0 13px;border:1px solid #b58aff;border-radius:6px;color:#e8d9ff;
-  font-size:14px;font-weight:750;white-space:nowrap
-}
-.site-header .header-listen:hover{background:#312047;color:#fff}
+.site-header .header-actions>.header-listen{width:auto;min-width:112px}
 .site-header [data-mix-listen][hidden]{display:none}
-@media (min-width:701px) and (max-width:1000px){
+@media (min-width:701px) and (max-width:1150px){
   header.site-header:has(.header-listen:not([hidden])){grid-template-columns:1fr auto}
   .site-header:has(.header-listen:not([hidden])) .desktop-nav{grid-row:2;grid-column:1/-1}
 }
