@@ -15,20 +15,27 @@ function mixFail(int $status, string $message): void {
 if (strtolower($_SERVER['HTTP_HOST'] ?? '') !== 'staging.music-matters.me') {
     mixFail(404, 'Not found.');
 }
-if (empty($_COOKIE['dj_desk_session'])) {
-    mixFail(401, 'Sign in to DJ Desk to open Mix Lounge.');
-}
-
-require_once __DIR__ . '/api/Auth.php';
-try {
-    $config = require __DIR__ . '/config.php';
-    DJ_Database::init($config);
-    $session = DJ_Auth::get_current_session();
-} catch (Throwable $error) {
-    mixFail(503, 'DJ Desk is temporarily unavailable.');
-}
-if (($session['user']['role'] ?? '') !== 'admin') {
-    mixFail(403, 'Administrator access required.');
+$action = $_GET['action'] ?? 'manage';
+$method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+$preview = ($_GET['preview'] ?? '') === '1';
+$publicRequest = !$preview && in_array($method, ['GET', 'HEAD'], true)
+    && in_array($action, ['player', 'audio', 'cover'], true);
+$session = null;
+if (!$publicRequest) {
+    if (empty($_COOKIE['dj_desk_session'])) {
+        mixFail(401, 'Sign in to DJ Desk to open Mix Lounge.');
+    }
+    require_once __DIR__ . '/api/Auth.php';
+    try {
+        $config = require __DIR__ . '/config.php';
+        DJ_Database::init($config);
+        $session = DJ_Auth::get_current_session();
+    } catch (Throwable $error) {
+        mixFail(503, 'DJ Desk is temporarily unavailable.');
+    }
+    if (($session['user']['role'] ?? '') !== 'admin') {
+        mixFail(403, 'Administrator access required.');
+    }
 }
 
 $documentRoot = $_SERVER['DOCUMENT_ROOT'] ?? '';
@@ -56,8 +63,6 @@ $id = $_GET['id'] ?? 'dance-mix-1';
 if (!is_string($id) || !preg_match('/^[a-z0-9][a-z0-9-]{0,63}$/D', $id)) {
     mixFail(400, 'Invalid mix ID.');
 }
-$action = $_GET['action'] ?? 'manage';
-$method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 if ($method === 'POST') {
     if ($action !== 'save' || !hash_equals($session['csrf'], $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '')) {
         mixFail(403, 'Invalid save request.');
@@ -72,13 +77,16 @@ if (!in_array($method, ['GET', 'HEAD'], true)) {
 
 $mix = loadMix($storage, $id);
 if ($action === 'audio' || $action === 'cover') {
+    if (!$preview && empty($mix['enabled'])) {
+        mixFail(404, 'This mix is disabled.');
+    }
     if ($action === 'cover') {
         if (empty($mix['cover'])) {
             mixFail(404, 'No artwork is available.');
         }
         sendMixFile($storage . '/' . $mix['cover']['name'], $mix['cover']['type'], $method);
     }
-    if (empty($mix['audio']) || (empty($mix['enabled']) && ($_GET['preview'] ?? '') !== '1')) {
+    if (empty($mix['audio'])) {
         mixFail(404, 'No recording is available.');
     }
     sendMixFile($storage . '/' . $mix['audio'], 'audio/mpeg', $method);
@@ -87,7 +95,6 @@ if (!in_array($action, ['manage', 'player'], true)) {
     mixFail(404, 'Not found.');
 }
 $manage = $action === 'manage';
-$preview = ($_GET['preview'] ?? '') === '1';
 if (!$manage && !$preview && empty($mix['enabled'])) {
     mixFail(404, 'This mix is disabled.');
 }
@@ -109,16 +116,16 @@ $recording = !empty($mix['audio']) && is_file($storage . '/' . $mix['audio']);
 <script src="mix-lounge.js?v=2" defer></script>
 </head>
 <body>
-<main data-csrf="<?= mixHtml($session['csrf']) ?>" data-id="<?= mixHtml($id) ?>">
+<main data-csrf="<?= mixHtml($session['csrf'] ?? '') ?>" data-id="<?= mixHtml($id) ?>">
 <header>
 <?php if ($manage): ?><a href="./">← DJ Desk</a><?php endif; ?>
 <p>DJ JESSE B · MUSIC MATTERS</p>
 <h1>The Mix Lounge</h1>
-<span>Private Staging Preview</span>
+<?php if ($manage || $preview): ?><span>Staging Admin Preview</span><?php endif; ?>
 </header>
 <section>
 <?php if (!empty($mix['cover'])): ?>
-<img class="cover" src="?action=cover<?= mixHtml($query) ?>" alt="">
+<img class="cover" src="?action=cover<?= mixHtml($query) ?><?= ($manage || $preview) ? '&amp;preview=1' : '' ?>" alt="">
 <?php endif; ?>
 <h2><?= mixHtml($mix['title'] ?: 'New mix') ?></h2>
 <?php if ($mix['description'] !== ''): ?><p><?= mixHtml($mix['description']) ?></p><?php endif; ?>
@@ -154,7 +161,7 @@ $recording = !empty($mix['audio']) && is_file($storage . '/' . $mix['audio']);
 <label>Description <textarea name="description" maxlength="2000"><?= mixHtml($mix['description']) ?></textarea></label>
 <label><?= $recording ? 'Replace MP3' : 'Upload MP3' ?> <input type="file" name="audio" accept=".mp3,audio/mpeg"></label>
 <label>Cover artwork <input type="file" name="cover" accept="image/jpeg,image/png,image/webp"></label>
-<label class="check"><input type="checkbox" name="enabled" <?= !empty($mix['enabled']) ? 'checked' : '' ?>> Enable for administrator playback</label>
+<label class="check"><input type="checkbox" name="enabled" <?= !empty($mix['enabled']) ? 'checked' : '' ?>> Enable public listening on Staging</label>
 <p>Enter transition times in seconds or capture the current playback position. Blank markers remain unset.</p>
 <ol id="tracks">
 <?php foreach ($mix['tracks'] as $track): ?>
