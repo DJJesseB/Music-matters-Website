@@ -2273,6 +2273,7 @@ function synthesize_quote(array $body): array {
 }
 
 require_once __DIR__ . '/InquiryReview.php';
+require_once __DIR__ . '/InquiryReceipt.php';
 
 if ($path === 'intake/requests' && $method === 'POST') {
     require_db();
@@ -2286,14 +2287,19 @@ if ($path === 'intake/requests' && $method === 'POST') {
 
     unset($input['inquiryHistory'], $input['informationRequest'], $input['travelReview'], $input['holdUntil'], $input['declineResponse']);
     $input = array_replace($input, DJ_InquiryReview::details($input));
-    $schoolInquiry = ($input['type'] ?? '') === 'School dance';
-    if ($schoolInquiry) {
+    $type = $input['type'] ?? 'Wedding';
+    $sendReceipt = is_string($type) && isset(DJ_InquiryReceipt::EVENT_LABELS[$type]);
+    if ($sendReceipt) {
         $email = is_string($input['email'] ?? null) ? trim($input['email']) : '';
         if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
             json_error('Enter a valid email address.', 422, 'email');
         }
         $input['email'] = $email;
-        foreach (['name' => 'contact name', 'organization' => 'school or organization'] as $field => $label) {
+        $requiredNames = ['name' => 'contact name'];
+        if ($type === 'School dance' || $type === 'Corporate') {
+            $requiredNames['organization'] = $type === 'School dance' ? 'school or organization' : 'company or organization';
+        }
+        foreach ($requiredNames as $field => $label) {
             $value = is_string($input[$field] ?? null) ? trim($input[$field]) : '';
             if ($value === '' || !preg_match('/^.{1,300}$/usD', $value)) {
                 json_error("Enter your $label (up to 300 characters).", 422, $field);
@@ -2343,16 +2349,15 @@ if ($path === 'intake/requests' && $method === 'POST') {
     }
 
     $response = ['reference' => $id, 'status' => 'Awaiting admin review'];
-    if ($schoolInquiry) {
+    if ($sendReceipt) {
         $response['receiptEmailAccepted'] = false;
         try {
-            require_once __DIR__ . '/SchoolInquiryReceipt.php';
-            $response['receiptEmailAccepted'] = DJ_SchoolInquiryReceipt::send($id, $input);
+            $response['receiptEmailAccepted'] = DJ_InquiryReceipt::send($id, $type, $input);
         } catch (Throwable $error) {
-            error_log('School inquiry receipt error for ' . $id . ' (' . get_class($error) . ')');
+            error_log('Inquiry receipt error for ' . $id . ' (' . get_class($error) . ')');
         }
         if (!$response['receiptEmailAccepted']) {
-            error_log('School inquiry receipt was not accepted for ' . $id);
+            error_log('Inquiry receipt was not accepted for ' . $id);
         }
     }
     json_response($response);

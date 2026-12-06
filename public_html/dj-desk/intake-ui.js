@@ -7,8 +7,8 @@ import {newId} from './request-id.js?v=180';
 import {openDeclineDraft,responseDraftCard} from './decline-ui.js?v=182';
 import {arrangeAddons} from './addon-layout.js?v=180';
 import {chooseEvent,eventChoices} from './event-picker.js?v=180';
-import {privateIntake} from './private-intake.js?v=216';
-import {schoolIntake} from './school-intake.js?v=228';
+import {privateIntake} from './private-intake.js?v=217';
+import {schoolIntake} from './school-intake.js?v=229';
 import {weddingPackages,weddingAddons,quoteWeddingPackage,ceremonyCondition,soundCapacityNotice} from './wedding-packages.js?v=181';
 import {packageDetails,packageFeatures,syncWeddingLighting,syncWeddingAddons} from './package-ui.js?v=221';
 import {calculateDeposit} from './pricing.js?v=180';
@@ -68,9 +68,25 @@ export function bookingUI({api,app,head,esc,field,area,money,message}){
    ${canRevise?'<button type="button" data-inquiry-action="revise-quote">Revise quote</button>':''}
    </form></details>`;
  }
+ function confirmRequest(result,email,eventLabel,next=''){
+  const receipt=result.receiptEmailAccepted===true
+    ? '<p>We sent a confirmation email to <strong>'+esc(email.trim())+'</strong>.</p>'
+    : result.receiptEmailAccepted===false
+      ? '<p>We couldn’t send the confirmation email right now. Your request is saved.</p>'
+      : '';
+  app.innerHTML=head('REQUEST RECEIVED','Your '+eventLabel+' date is awaiting DJ review.','Thank you! Your inquiry has been submitted to DJ Jesse B.')+`
+    <section class="card">
+      <p>Reference: <b>${esc(result.reference)}</b></p>
+      ${receipt}
+      <p>Please give DJ Jesse B up to 24 hours to review your request and respond. Keep an eye on your inbox and check your spam or junk folder if you don’t see his reply.</p>
+      ${next?'<p>'+esc(next)+'</p>':''}
+      <a class="button secondary" href="#inquire">Back to event selection</a>
+    </section>`;
+  message('Your date request has been saved for admin review.');
+ }
  async function intake(selected=''){
  const key=newId();app.innerHTML=head('LET’S MAKE A GREAT NIGHT',selected==='wedding'?'Let’s plan your wedding.':'Let’s plan your event.','Explore your options and request your date with DJ Jesse B.')+`<div class="intake-type-bar"><span data-selected-event>Choose your event</span><button type="button" class="secondary" id="changeEventType">Change event type</button></div><select id="intakeType" hidden aria-hidden="true" tabindex="-1"><option value=""></option>${eventChoices.map(c=>`<option>${c.value}</option>`).join('')}</select><section class="card intake-details" hidden><div class="intake-details-heading"><span class="badge purple">LET’S MAKE IT YOURS</span><h2 data-intake-title></h2></div><div id="intakeBody"></div></section><p><a class="button secondary" href="#dashboard">← Home / sign in</a></p>`;
- const type=document.querySelector('#intakeType');type.onchange=()=>{const panel=app.querySelector('.intake-details');panel.hidden=!type.value;app.querySelector('[data-selected-event]').textContent=type.value;app.querySelector('[data-intake-title]').textContent=type.value+' details';const body=document.querySelector('#intakeBody');if(['Private party','Corporate event'].includes(type.value)){privateIntake({body,key,api,app,head,esc,field,area,money,message,type:type.value==='Corporate event'?'Corporate':'Private party'});return;}if(type.value==='School dance'){schoolIntake({body,key,api,app,head,esc,field,area,money,message});return;}if(type.value!=='Wedding'){body.innerHTML=type.value?'<p class="hint">The '+esc(type.value.toLowerCase())+' booking flow will be completed later. Inquiries are currently accepted for weddings, school dances, and private events.</p>':'';return;}
+ const type=document.querySelector('#intakeType');type.onchange=()=>{const panel=app.querySelector('.intake-details');panel.hidden=!type.value;app.querySelector('[data-selected-event]').textContent=type.value;app.querySelector('[data-intake-title]').textContent=type.value+' details';const body=document.querySelector('#intakeBody');if(['Private party','Corporate event'].includes(type.value)){privateIntake({body,key,api,esc,field,area,money,message,confirmRequest,type:type.value==='Corporate event'?'Corporate':'Private party'});return;}if(type.value==='School dance'){schoolIntake({body,key,api,esc,field,area,money,message,confirmRequest});return;}if(type.value!=='Wedding'){body.innerHTML=type.value?'<p class="hint">The '+esc(type.value.toLowerCase())+' booking flow will be completed later. Inquiries are currently accepted for weddings, school dances, and private events.</p>':'';return;}
   body.innerHTML=`<form id="dateRequest"><details class="intake-package-comparison"><summary>See all packages</summary><p>Compare the four wedding options. Choosing a package updates the coverage answers to match its included services.</p><div class="package-comparison-grid">${weddingPackages.map(p=>`<article class="package-comparison-option"><h3>${esc(p.name)}</h3><strong class="package-comparison-price">${money(p.price)}</strong><p>Up to ${p.hours} hours total wedding coverage</p><ul class="package-features">${packageFeatures(p.features,esc)}</ul>${p.ceremony?`<p class="input-guidance">${esc(ceremonyCondition)}</p>`:''}<button type="button" class="secondary" data-select-intake-package="${p.id}">Choose this package</button></article>`).join('')}</div></details><div class="grid"><label>Ceremony coverage (required)<select name="ceremony" required><option value="">Will you need ceremony coverage?</option><option>Yes</option><option>No</option></select></label><label>Cocktail-hour coverage (required)<select name="cocktail" required><option value="">Will you need cocktail-hour coverage?</option><option>Yes</option><option>No</option></select></label></div><p id="recommendation" class="hint">Answer the coverage questions to see a recommended package.</p><label>Your package (required)<select name="packageId" required>${weddingPackages.map(p=>`<option value="${p.id}">${esc(p.name)} — ${money(p.price)}</option>`).join('')}</select></label>${field('Guest count (required)','guests','','number','required min="1" max="100000" step="1"')}<label><span class="visually-hidden" id="booth-color-label">What color DJ booth would you like?</span><select name="booth" aria-labelledby="booth-color-label" aria-describedby="booth-color-help"><option value="TBD">What color DJ booth would you like?</option><option>White</option><option>Black</option></select><small class="input-guidance" id="booth-color-help">Select a booth color to see a preview of your DJ setup.</small><figure class="booth-color-preview" data-booth-preview hidden><img data-addon-photo role="button" tabindex="0" width="240" height="180" title="Click to enlarge"><figcaption data-booth-caption></figcaption></figure></label><details class="intake-package-comparison intake-addons" open><summary>See all add-ons</summary><p>Choose optional upgrades below. Lighting upgrades can be combined.</p><div class="grid package-options">${additionalTimeControl('name',0,150,4)}<label>Lighting upgrade<select name="lighting"><option value="none">No lighting upgrade</option><option value="uplighting">8 wireless uplights — $250</option><option value="premium">Premium Lighting Package — $750</option></select><small class="input-guidance" data-lighting-description aria-live="polite">The dance-floor lighting included with your selected wedding package.</small></label><div></div>${foamSticksControl()}</div></details><div id="requestQuote"></div><h2>Request your date</h2><div class="grid">${field('Your name (required)','name','','text','required maxlength="300"')}${field('Email address (required)','email','','email','required')}${field('Phone (optional)','phone')}${field('Requested wedding date (required)','date','','date','required')}${weddingVenueFields()}${area('Anything else we should know?','notes','')}</div>${weddingReview}<label class="check-row"><input type="checkbox" name="demo" required><span>I confirm that the requested date and event details above are accurate (required).</span></label><div class="actions"><button type="submit">Request this date</button><small>Availability requires DJ approval.</small></div></form>`;
  const form=body.querySelector('form');bindUnknowns(form);const updateReview=bindWeddingReview(form,esc,money);arrangeAddons(form);let lastCoverage='';form.querySelectorAll('[data-select-intake-package]').forEach(button=>button.onclick=()=>{const chosen=weddingPackages.find(p=>p.id===button.dataset.selectIntakePackage);form.elements.ceremony.value=chosen.ceremony?'Yes':'No';form.elements.cocktail.value=chosen.cocktail?'Yes':'No';render();form.elements.packageId.value=chosen.id;form.elements.demo.checked=false;render();form.querySelector('.intake-package-comparison').open=false;form.elements.packageId.focus();});
  function syncBoothPreview(){const color=form.elements.booth.value,preview=form.querySelector('[data-booth-preview]');preview.hidden=!['White','Black'].includes(color);const help=form.querySelector('#booth-color-help');help.hidden=!preview.hidden;if(help.hidden)form.elements.booth.removeAttribute('aria-describedby');else form.elements.booth.setAttribute('aria-describedby',help.id);if(preview.hidden)return;const photo=preview.querySelector('img'),src=color==='White'?'./booth-only-white.webp':'./booth-only-black.webp';photo.dataset.fullPhoto=src;if(photo.getAttribute('src')!==src)photo.src=src;photo.alt=color+' DJ booth and speakers preview';photo.setAttribute('aria-label','Enlarge '+color.toLowerCase()+' DJ booth and speakers preview');preview.querySelector('[data-booth-caption]').textContent=color+' booth · tap to enlarge';}
@@ -79,7 +95,23 @@ export function bookingUI({api,app,head,esc,field,area,money,message}){
  const refresh=event=>{if(event.target===form.elements.demo)return;form.elements.demo.checked=false;render();};
  form.addEventListener('change',refresh);form.addEventListener('input',event=>{if(!['checkbox','select-one'].includes(event.target.type))refresh(event);});
  updateReview();
- form.onsubmit=async event=>{event.preventDefault();const data=Object.fromEntries(new FormData(form)),button=form.querySelector('[type=submit]');button.disabled=true;try{const result=await api('intake/requests','POST',{...data,guests:Number(data.guests),key,type:'Wedding',ceremony:data.ceremony==='Yes',cocktail:data.cocktail==='Yes',demo:form.elements.demo.checked,selection:selection()});app.innerHTML=head('REQUEST RECEIVED','Your date is awaiting DJ review.','Thank you! Your availability inquiry has been submitted to DJ Jesse B.')+`<section class="card"><p>Reference: <b>${esc(result.reference)}</b></p><p>Next: DJ Jesse B reviews the date, then prepares a contract and requests the ${money(calculateDeposit(quoteWeddingPackage(selection()).total))} retainer. Your planning app opens after the contract is signed and the retainer is paid.</p><a class="button secondary" href="#inquire">Back to event selection</a></section>`;message('Your date request has been saved for admin review.');}catch(err){message(err.message,true,form.elements.namedItem(err.field)||err.field);button.disabled=false;}};
+ form.onsubmit=async event=>{
+  event.preventDefault();
+  const data=Object.fromEntries(new FormData(form));
+  const button=form.querySelector('[type=submit]');
+  button.disabled=true;
+  try{
+   const packageSelection=selection();
+   const retainer=money(calculateDeposit(quoteWeddingPackage(packageSelection).total));
+   const result=await api('intake/requests','POST',{
+    ...data,guests:Number(data.guests),key,type:'Wedding',ceremony:data.ceremony==='Yes',cocktail:data.cocktail==='Yes',demo:form.elements.demo.checked,selection:packageSelection
+   });
+   confirmRequest(result,data.email,'wedding',`After date approval, you’ll receive a contract and a request for the ${retainer} retainer. Your planning app opens after you sign the contract and pay the retainer.`);
+  }catch(err){
+   message(err.message,true,form.elements.namedItem(err.field)||err.field);
+   button.disabled=false;
+  }
+ };
  };
  const pick=()=>chooseEvent(choice=>{if(location.hash==='#inquire/'+choice.id){type.value=choice.value;type.onchange();}else location.hash='#inquire/'+choice.id;});app.querySelector('#changeEventType').onclick=pick;const initial=eventChoices.find(c=>c.id===selected);if(initial){type.value=initial.value;type.onchange();}else pick();
  }
