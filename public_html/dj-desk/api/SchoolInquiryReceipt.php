@@ -48,14 +48,17 @@ final class DJ_SchoolInquiryReceipt {
         }
 
         $upgrades = [];
-        $lighting = match ($selection['lighting'] ?? '') {
+        $lightingSelection = is_string($selection['lighting'] ?? null) ? $selection['lighting'] : '';
+        $lighting = $lightingSelection === 'advancedUplighting' ? ['advanced', 'uplighting'] : explode('+', $lightingSelection);
+        $lightingLabels = [
             'uplighting' => 'Wireless uplighting',
             'advanced' => 'Advanced dance-floor lighting',
-            'advancedUplighting' => 'Advanced lighting and wireless uplighting',
-            'premium' => 'Premium Lighting Package',
-            default => ''
-        };
-        if ($lighting !== '') $upgrades[] = $lighting;
+            'premium' => 'Premium Lighting Package'
+        ];
+        if ($package === 'prom') unset($lightingLabels['advanced']);
+        foreach (array_unique($lighting) as $upgrade) {
+            if (isset($lightingLabels[$upgrade])) $upgrades[] = $lightingLabels[$upgrade];
+        }
         if (($selection['glow'] ?? false) === true) $upgrades[] = 'Glow Party';
         $foamSticks = filter_var($selection['foamSticks'] ?? null, FILTER_VALIDATE_INT);
         if (in_array($foamSticks, [50, 100, 150, 200], true)) $upgrades[] = "$foamSticks LED foam sticks";
