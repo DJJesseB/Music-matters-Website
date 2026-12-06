@@ -106,7 +106,7 @@ $recording = !empty($mix['audio']) && is_file($storage . '/' . $mix['audio']);
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title><?= mixHtml($mix['title'] ?: 'Mix Lounge') ?> · DJ Jesse B</title>
 <link rel="stylesheet" href="mix-lounge.css?v=1">
-<script src="mix-lounge.js?v=1" defer></script>
+<script src="mix-lounge.js?v=2" defer></script>
 </head>
 <body>
 <main data-csrf="<?= mixHtml($session['csrf']) ?>" data-id="<?= mixHtml($id) ?>">

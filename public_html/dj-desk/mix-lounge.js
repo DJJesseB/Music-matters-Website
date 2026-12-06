@@ -7,6 +7,16 @@ const title = document.querySelector('#current-title');
 const artist = document.querySelector('#current-artist');
 const clock = document.querySelector('#time');
 
+document.querySelector('.popout')?.addEventListener('click', event => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    const player = window.open('about:blank', '_blank', 'popup,width=640,height=780');
+    if (!player) return;
+    event.preventDefault();
+    player.opener = null;
+    player.location.replace(event.currentTarget.href);
+});
+
+
 function formatTime(seconds) {
     if (!Number.isFinite(seconds)) return '–:––';
     const minutes = Math.floor(seconds / 60);
