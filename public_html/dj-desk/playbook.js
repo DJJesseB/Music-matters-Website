@@ -1,3 +1,5 @@
+import {monogramImage} from './monogram-ui.js?v=1';
+import {schoolInvoiceBody} from './school-invoice-ui.js?v=236';
 import {privateMusicSegments,privateMusicMemories,takesGuestRequests} from './guided-planner.js?v=2';
 import {weddingMoments,weddingSections} from './wedding-schema.js?v=181';
 import {dinnerCueEstimate,dinnerMidpoint,lastDanceTime,receptionEstimate} from './reception-timing.js?v=182';
@@ -221,6 +223,33 @@ function eventContacts(event,wedding){
  ]));
 }
 
+function invoicePage(event,issuedInvoice){
+ if(issuedInvoice?.snapshot){
+  return '<section class="package-page invoice-page">'+schoolInvoiceBody(issuedInvoice,escape,money)+'</section>';
+ }
+ const total=Number(event.amount)||0,paid=Number(event.paid)||0;
+ const discount=Number(event.discount)||0;
+ const subtotal=Number(event.subtotal??total+discount)||0;
+ const bookingBalance=Math.max(0,Math.round((total-paid)*100)/100);
+ const quote=event.weddingPackage||event.schoolPackage||event.privatePackage;
+ return '<section class="package-page invoice-page"><header><div><h1>DJ JESSE B</h1><p>Professional DJ &amp; MC Services</p><p>music-matters.me</p></div>'+
+  '<div class="invoice-heading"><h1>INVOICE</h1><p>Booking copy</p></div></header>'+
+  '<h2>Bill to</h2>'+rows([
+   ['Client',event.client?.name],['Organization',event.client?.organization],['Email',event.client?.email]
+  ])+
+  '<h2>Event</h2>'+rows([['Event',event.name],['Type',event.type],['Date',date(event.date)],['Venue',event.venue]])+
+  '<h2>Charges and payments</h2>'+rows([
+   ['Service',quote?.package?.name||event.package||'DJ & MC services'],['Subtotal',money(subtotal)],
+   ['Discount',discount?money(discount):''],['Booking total',money(total)],['Payments received',money(paid)],
+   ['Balance due date',date(event.balanceDue)]
+  ])+'<p class="total">BALANCE DUE: '+escape(money(bookingBalance))+'</p></section>';
+}
+
+function imagePage(title,source,alt,className,eventLabel){
+ return '<section class="package-page image-page '+className+'"><h2>'+escape(title)+'</h2><p class="subtitle">'+
+  escape(eventLabel)+'</p><img src="'+escape(source)+'" alt="'+escape(alt)+'"></section>';
+}
+
 const printStyles=`
  :root{color:#23212a;background:#f2f0f4;font:15px/1.42 system-ui,sans-serif}
  body{max-width:850px;margin:26px auto;padding:0 22px 30px}
@@ -243,20 +272,37 @@ const printStyles=`
  .checklist li:before{content:'';display:inline-block;width:.72em;height:.72em;border:1px solid #483469;margin-right:8px}
  .writing-lines{break-inside:avoid}.writing-lines div{height:26px;border-bottom:1px solid #bbb}
  h2,h3{break-after:avoid}
+ .package-page{border-top:1px solid #dbd6e2;margin-top:26px;padding-top:14px}
+ .invoice-page{overflow-wrap:anywhere;font:11pt/1.35 Arial,sans-serif;color:#161616}
+ .invoice-page header{display:flex;justify-content:space-between;align-items:start;gap:16px;border-top:0;border-bottom:2px solid #222;padding:0 0 10px}
+ .invoice-page h1{font-size:21pt;margin:0}.invoice-page h2{font-size:12pt;margin:12px 0 4px;color:inherit}
+ .invoice-page p{margin:3px 0}.invoice-heading,.invoice-page .right{text-align:right}
+ .invoice-page table{width:100%;border-collapse:collapse;margin:8px 0}.invoice-page td,.invoice-page th{text-align:left;padding:5px;border-bottom:1px solid #ddd;vertical-align:top}
+ .invoice-page td.right,.invoice-page th.right{text-align:right}.invoice-page thead{display:table-header-group}
+ .invoice-page tr{break-inside:avoid}.invoice-page .instructions{white-space:pre-wrap}.invoice-page .small{font-size:9pt}
+ .invoice-page .total{font-size:16pt;font-weight:bold;text-align:right;margin-top:12px}
+ .image-page{text-align:center;break-inside:avoid}.image-page h2{font-size:24pt;margin:.25em 0}
+ .image-page img{display:block;width:auto;height:auto;max-width:100%;max-height:7.5in;margin:20px auto 0;object-fit:contain}
+ .monogram-page img{width:100%;height:7.5in}
+ .request-qr-page img{width:4.5in;background:white}
  @page{size:letter;margin:.55in}
  @media print{
   :root{background:white;font-size:11pt}body,main{padding:0;margin:0;max-width:none}
-  .toolbar{display:none}.song-page{break-before:page}
+  .toolbar{display:none}.song-page,.package-page{break-before:page}
+  .package-page{margin:0;padding:0;border:0}
+  .image-page .subtitle{margin:0;overflow-wrap:anywhere}
   body.songs-only main>:not(.song-page){display:none}body.songs-only .song-page{break-before:auto}
  }
  @media screen and (max-width:600px){main{padding:20px}.cue{grid-template-columns:1fr;gap:3px}.row,.cue .row{grid-template-columns:1fr;gap:1px}.checklist{columns:1}}
 `;
 
-export function playbookDocument({event={},plan={},musicRequests=[]}={}){
+export function playbookDocument({event={},plan={},musicRequests=[],printPackage={}}={}){
  const wedding=event.type==='Wedding'?plan.wedding:null;
  const w=wedding||{};
  const v=w.values||{};
  const eventLabel=join(event.name,date(event.date),event.venue);
+ const monogram=monogramImage(plan.monogram??plan.wedding?.values?.monogram);
+ const qr=typeof printPackage.requestQr==='string'&&/^data:image\/svg\+xml;base64,[A-Za-z0-9+/]+={0,2}$/.test(printPackage.requestQr)?printPackage.requestQr:'';
  const saved=plan.version?'Saved planner v'+plan.version:'No planner draft saved';
  const schedule=join(
   formatTime(event.setupTime)&&'Setup '+formatTime(event.setupTime),
@@ -274,7 +320,9 @@ export function playbookDocument({event={},plan={},musicRequests=[]}={}){
   event.endTime||event.loadOutTime?cue(formatTime(event.endTime),'Close and load-out',[['Load-out',formatTime(event.loadOutTime)]]):''
  ].join('');
  return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+escape(event.name||'Event')+' · DJ Day-of Playbook</title><style>'+printStyles+'</style></head><body>'+
-  '<div class="toolbar"><button type="button" data-print-playbook>Print playbook</button><button type="button" data-print-songs>Print song requests only</button><span>Browser print options include Save as PDF.</span></div><main>'+
+  '<div class="toolbar"><button type="button" data-print-playbook>Print playbook</button><button type="button" data-print-songs>Print song requests only</button><span>Browser print options include Save as PDF.</span>'+
+  (qr?'':'<span>Guest QR unavailable. Create the guest link in Song Requests, then reopen this playbook.</span>')+
+  '<span data-print-status role="status"></span></div><main>'+
   '<header><p class="eyebrow">DJ DAY-OF PLAYBOOK</p><h1>'+escape(event.name||'Event')+'</h1><p class="subtitle">'+escape(join(date(event.date),event.venue,event.guests?event.guests+' guests':''))+'</p><p>'+escape(join(saved,'DJ working copy'))+'</p></header>'+
   section('Event essentials',rows([
    ['Booking',join(event.type,event.status)],['Address',event.address||v.address],['Schedule',schedule],
@@ -287,7 +335,11 @@ export function playbookDocument({event={},plan={},musicRequests=[]}={}){
   (wedding&&extra?section('Additional moments and earlier cues','<p>Check these against the wedding cues before calling a repeated or conflicting moment.</p>'+extra):'')+
   section('Coordination and notes',rows([...weddingNotes,...answers]))+
   section('Day-of changes',writingLines)+
-  requestSheet(eventLabel,plan,Array.isArray(musicRequests)?musicRequests:[],['Private party','Corporate'].includes(event.type))+'</main></body></html>';
+  requestSheet(eventLabel,plan,Array.isArray(musicRequests)?musicRequests:[],['Private party','Corporate'].includes(event.type))+
+  invoicePage(event,printPackage.schoolInvoice)+
+  (monogram?imagePage('Monogram',monogram,'Uploaded event monogram','monogram-page',eventLabel):'')+
+  (qr?imagePage('Scan to request a song',qr,'Guest song-request QR code','request-qr-page',eventLabel):'')+
+  '</main></body></html>';
 }
 
 export function bindPlaybookButton(button,{id,api,message}){
@@ -300,12 +352,22 @@ export function bindPlaybookButton(button,{id,api,message}){
   preview.document.body.textContent='Loading the saved booking and planner…';
   button.disabled=true;
   try{
-   const data=await api('admin/events/'+encodeURIComponent(id)+'/plan');
+   const data=await api('admin/events/'+encodeURIComponent(id)+'/plan?view=playbook');
    if(preview.closed)return;
    preview.document.open();
    preview.document.write(playbookDocument(data));
    preview.document.close();
-   function print(songsOnly){
+   async function print(songsOnly){
+    const status=preview.document.querySelector('[data-print-status]');
+    status.textContent='';
+    if(!songsOnly){
+     try{
+      await Promise.all([...preview.document.querySelectorAll('.image-page img')].map(img=>img.decode()));
+     }catch{
+      status.textContent='A print image could not be loaded. Reopen the playbook and try again.';
+      return;
+     }
+    }
     preview.document.body.classList.toggle('songs-only',songsOnly);
     preview.print();
    }

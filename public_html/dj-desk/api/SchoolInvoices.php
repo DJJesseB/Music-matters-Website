@@ -31,6 +31,15 @@ function dj_school_invoice_tables(): array {
     return [$table, $checks, $audit];
 }
 
+function dj_school_current_invoice(string $table, string $eventId): ?array {
+    $invoice = DJ_Database::get_row(
+        "SELECT number, snapshot FROM $table WHERE event_id = ? AND status = 'Issued' ORDER BY revision DESC LIMIT 1",
+        [$eventId]
+    );
+    if ($invoice) $invoice['snapshot'] = json_decode($invoice['snapshot'], true, 512, JSON_THROW_ON_ERROR);
+    return $invoice;
+}
+
 function dj_school_portal_invoice_route(string $path, string $method, array $input): void {
     if (!preg_match('#^portal/events/([a-f0-9-]+)/school-invoice$#', $path, $matches)) return;
     require_db();
@@ -42,14 +51,7 @@ function dj_school_portal_invoice_route(string $path, string $method, array $inp
     [$table, , $audit] = dj_school_invoice_tables();
     $pdo = DJ_Database::pdo();
     $contracts = DJ_Database::get_table_name('contracts');
-    $findInvoice = static function () use ($table, $eventId): ?array {
-        $invoice = DJ_Database::get_row(
-            "SELECT number, snapshot FROM $table WHERE event_id = ? AND status = 'Issued' ORDER BY revision DESC LIMIT 1",
-            [$eventId]
-        );
-        if ($invoice) $invoice['snapshot'] = json_decode($invoice['snapshot'], true, 512, JSON_THROW_ON_ERROR);
-        return $invoice;
-    };
+    $findInvoice = static fn(): ?array => dj_school_current_invoice($table, $eventId);
     $findContract = static fn() => DJ_Database::get_row(
         "SELECT id, status, snapshot FROM $contracts WHERE event_id = ? ORDER BY revision DESC LIMIT 1",
         [$eventId]
