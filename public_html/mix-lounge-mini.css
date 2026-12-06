@@ -63,3 +63,14 @@
 .mix-mini-playlist li { display: list-item; padding: .5rem; border-bottom: 1px solid #604271; }
 .mix-mini-playlist span { display: block; color: #dfcaed; }
 .mix-mini-playlist [aria-current=true] { background: #482863; color: #b4fffa; }
+.mix-mini-picker { display: grid; gap: .25rem; margin: 0 0 .6rem; color: #dfcaed; font-size: .85rem; }
+.mix-mini-picker select {
+  width: 100%;
+  box-sizing: border-box;
+  padding: .4rem .5rem;
+  border: 1px solid #8b64a4;
+  border-radius: .4rem;
+  background: #251636;
+  color: #f6efff;
+  font: inherit;
+}

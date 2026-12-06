@@ -19,7 +19,7 @@ $action = $_GET['action'] ?? 'manage';
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 $preview = ($_GET['preview'] ?? '') === '1';
 $publicRequest = !$preview && in_array($method, ['GET', 'HEAD'], true)
-    && in_array($action, ['player', 'audio', 'cover', 'metadata'], true);
+    && in_array($action, ['player', 'audio', 'cover', 'metadata', 'library'], true);
 $session = null;
 if (!$publicRequest) {
     if (empty($_COOKIE['dj_desk_session'])) {
@@ -59,7 +59,18 @@ if (is_link($storage) || (!is_dir($storage) && !@mkdir($storage, 0700) && !is_di
 
 require __DIR__ . '/mix-lounge-data.php';
 
-$id = $_GET['id'] ?? 'dance-mix-1';
+$library = !$preview && in_array($action, ['player', 'library'], true) ? publicMixLibrary($storage) : [];
+if ($action === 'library' && in_array($method, ['GET', 'HEAD'], true)) {
+    header('Content-Type: application/json; charset=utf-8');
+    $entries = [];
+    foreach ($library as $mixId => $title) {
+        $entries[] = ['id' => (string)$mixId, 'title' => $title];
+    }
+    echo json_encode($entries, JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
+$id = $_GET['id'] ?? (string)(array_key_first($library) ?? 'dance-mix-1');
 if (!is_string($id) || !preg_match('/^[a-z0-9][a-z0-9-]{0,63}$/D', $id)) {
     mixFail(400, 'Invalid mix ID.');
 }
@@ -104,7 +115,7 @@ if (!in_array($action, ['manage', 'player'], true)) {
     mixFail(404, 'Not found.');
 }
 $manage = $action === 'manage';
-if (!$manage && !$preview && empty($mix['enabled'])) {
+if (!$manage && !$preview && !isset($library[$id]) && (isset($_GET['id']) || $library !== [])) {
     mixFail(404, 'This mix is disabled.');
 }
 
@@ -113,7 +124,7 @@ function mixHtml(string $value): string {
 }
 
 $query = '&id=' . rawurlencode($id);
-$recording = !empty($mix['audio']) && is_file($storage . '/' . $mix['audio']);
+$recording = ($manage || $preview || isset($library[$id])) && !empty($mix['audio']) && is_file($storage . '/' . $mix['audio']);
 ?>
 <!doctype html>
 <html lang="en">
@@ -121,8 +132,8 @@ $recording = !empty($mix['audio']) && is_file($storage . '/' . $mix['audio']);
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title><?= mixHtml($mix['title'] ?: 'Mix Lounge') ?> · DJ Jesse B</title>
-<link rel="stylesheet" href="mix-lounge.css?v=1">
-<script src="mix-lounge.js?v=2" defer></script>
+<link rel="stylesheet" href="mix-lounge.css?v=2">
+<script src="mix-lounge.js?v=3" defer></script>
 </head>
 <body>
 <main data-csrf="<?= mixHtml($session['csrf'] ?? '') ?>" data-id="<?= mixHtml($id) ?>">
@@ -131,13 +142,28 @@ $recording = !empty($mix['audio']) && is_file($storage . '/' . $mix['audio']);
 <p>DJ JESSE B · MUSIC MATTERS</p>
 <h1>The Mix Lounge</h1>
 <?php if ($manage || $preview): ?><span>Staging Admin Preview</span><?php endif; ?>
+<?php if ($manage): ?>
+<div class="actions library-actions"><button id="new-mix" type="button">Upload a new mix</button><a href="#mix-library">Manage saved mixes</a></div>
+<?php endif; ?>
 </header>
 <section>
-<?php if (!empty($mix['cover'])): ?>
+<?php if (!$manage && !$preview && $library !== []): ?>
+<form id="public-mix-picker" method="get">
+<input type="hidden" name="action" value="player">
+<label>Choose a mix
+<select name="id">
+<?php foreach ($library as $mixId => $title): ?>
+<option value="<?= mixHtml((string)$mixId) ?>" <?= (string)$mixId === $id ? 'selected' : '' ?>><?= mixHtml($title) ?></option>
+<?php endforeach; ?>
+</select></label>
+<button type="submit">Load mix</button>
+</form>
+<?php endif; ?>
+<?php if (!empty($mix['cover']) && ($manage || $preview || isset($library[$id]))): ?>
 <img class="cover" src="?action=cover<?= mixHtml($query) ?><?= ($manage || $preview) ? '&amp;preview=1' : '' ?>" alt="">
 <?php endif; ?>
-<h2><?= mixHtml($mix['title'] ?: 'New mix') ?></h2>
-<?php if ($mix['description'] !== ''): ?><p><?= mixHtml($mix['description']) ?></p><?php endif; ?>
+<h2><?= mixHtml(($manage || $preview || isset($library[$id])) ? ($mix['title'] ?: 'New mix') : 'No mixes available') ?></h2>
+<?php if (($manage || $preview || isset($library[$id])) && $mix['description'] !== ''): ?><p><?= mixHtml($mix['description']) ?></p><?php endif; ?>
 <?php if ($manage && $recording): ?>
 <a class="popout" href="?action=player&amp;preview=1<?= mixHtml($query) ?>" target="_blank" rel="noopener">Open pop-out player</a>
 <?php endif; ?>
@@ -146,9 +172,9 @@ $recording = !empty($mix['audio']) && is_file($storage . '/' . $mix['audio']);
 <audio controls preload="metadata" src="?action=audio<?= mixHtml($query) ?><?= ($manage || $preview) ? '&amp;preview=1' : '' ?>"></audio>
 <p id="time" class="time"></p>
 <?php else: ?>
-<p>Upload a recording in DJ Desk to start playback.</p>
+<?php if ($manage || $preview): ?><p>Upload a recording in DJ Desk to start playback.</p><?php endif; ?>
 <?php endif; ?>
-<?php if (!$manage): ?>
+<?php if (!$manage && $recording): ?>
 <ol id="playlist">
 <?php foreach ($mix['tracks'] as $track): ?>
 <li data-start="<?= mixHtml((string)($track['start'] ?? '')) ?>"><strong><?= mixHtml($track['title']) ?></strong><span><?= mixHtml($track['artist']) ?></span></li>
@@ -157,14 +183,13 @@ $recording = !empty($mix['audio']) && is_file($storage . '/' . $mix['audio']);
 <?php endif; ?>
 </section>
 <?php if ($manage): ?>
-<section>
+<section id="mix-library">
 <h2>Manage mixes</h2>
 <ul class="mix-list">
 <?php foreach (mixLibrary($storage) as $entry): ?>
 <li><a href="?id=<?= mixHtml($entry) ?>"><?= mixHtml(loadMix($storage, $entry)['title']) ?></a></li>
 <?php endforeach; ?>
 </ul>
-<button id="new-mix" type="button">New mix</button>
 <form id="editor"><input type="hidden" name="revision" value="<?= mixHtml($mix['revision'] ?? '') ?>">
 <label>Title <input name="title" required maxlength="160" value="<?= mixHtml($mix['title']) ?>"></label>
 <label>Description <textarea name="description" maxlength="2000"><?= mixHtml($mix['description']) ?></textarea></label>

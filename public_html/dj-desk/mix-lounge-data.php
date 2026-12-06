@@ -49,6 +49,17 @@ function mixLibrary(string $storage): array {
     return $ids;
 }
 
+function publicMixLibrary(string $storage): array {
+    $public = [];
+    foreach (mixLibrary($storage) as $id) {
+        $mix = loadMix($storage, $id);
+        if (!empty($mix['enabled']) && !empty($mix['audio']) && is_file($storage . '/' . $mix['audio'])) {
+            $public[$id] = $mix['title'];
+        }
+    }
+    return $public;
+}
+
 function mixText($value, int $limit, bool $required = false): string {
     if (!is_string($value) || !preg_match('//u', $value)) {
         throw new InvalidArgumentException('Enter valid text.');

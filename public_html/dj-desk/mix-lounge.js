@@ -62,7 +62,7 @@ if (form) {
     const status = document.querySelector('#status');
     const submit = form.querySelector('button[type="submit"]');
     document.querySelector('#new-mix').addEventListener('click', () => {
-        location.search = new URLSearchParams({id: 'mix-' + crypto.randomUUID()});
+        location.assign('?' + new URLSearchParams({id: 'mix-' + crypto.randomUUID()}) + '#editor');
     });
     document.querySelector('#add-track').addEventListener('click', () => {
         editorTracks.append(document.querySelector('#track-template').content.cloneNode(true));
@@ -120,3 +120,6 @@ if (form) {
         }
     });
 }
+
+const picker = document.querySelector('#public-mix-picker');
+picker?.elements.id.addEventListener('change', () => picker.requestSubmit());

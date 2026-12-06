@@ -2,13 +2,14 @@
     if (location.hostname !== 'staging.music-matters.me') return;
 
     const key = 'mix-lounge-player';
-    const mixUrl = '/dj-desk/mix-lounge.php?id=dance-mix-1';
+    const endpoint = '/dj-desk/mix-lounge.php';
     const links = document.querySelectorAll('[data-mix-listen]');
     let panel;
     let audio;
     let opener;
     let pending;
     let expanded;
+    let selectedId;
     let styles;
 
     function readState() {
@@ -31,6 +32,7 @@
     function save() {
         if (!audio) return;
         storeState({
+            id: selectedId,
             time: pending?.time ?? audio.currentTime,
             playing: pending?.playing ?? (!audio.paused && !audio.ended),
             volume: audio.volume,
@@ -67,7 +69,7 @@
         if (!styles) {
             styles = document.createElement('link');
             styles.rel = 'stylesheet';
-            styles.href = '/mix-lounge-mini.css?v=2';
+            styles.href = '/mix-lounge-mini.css?v=3';
             document.head.append(styles);
         }
         const widget = document.createElement('section');
@@ -86,10 +88,11 @@
             </div>
             <div class="mix-mini-body">
                 <img class="mix-mini-cover" hidden alt="">
-                <h3>Dance Mix 1.0</h3>
+                <label class="mix-mini-picker" hidden>Choose a mix <select aria-label="Choose a mix"></select></label>
+                <h3 hidden></h3>
                 <p class="mix-mini-description" hidden></p>
                 <p class="mix-mini-current"><strong></strong><span></span></p>
-                <audio controls preload="metadata" aria-label="Mix playback"></audio>
+                <audio hidden controls preload="metadata" aria-label="Mix playback"></audio>
                 <p class="mix-mini-status" role="status" hidden></p>
                 <ol id="mix-mini-playlist" class="mix-mini-playlist"></ol>
             </div>`;
@@ -102,7 +105,14 @@
         const status = widget.querySelector('.mix-mini-status');
         const expand = widget.querySelector('.mix-mini-expand');
         const playlist = widget.querySelector('.mix-mini-playlist');
+        const picker = widget.querySelector('.mix-mini-picker');
+        const select = picker.querySelector('select');
+        const heading = widget.querySelector('h3');
+        const description = widget.querySelector('.mix-mini-description');
+        const cover = widget.querySelector('.mix-mini-cover');
         let tracks = [];
+        let request = 0;
+        selectedId = state.id ?? 'dance-mix-1';
         media.volume = Number.isFinite(state.volume) ? Math.min(1, Math.max(0, state.volume)) : 1;
         media.muted = Boolean(state.muted);
         pending = {time: Number.isFinite(state.time) ? Math.max(0, state.time) : 0, playing: Boolean(state.playing)};
@@ -120,7 +130,7 @@
                 if (typeof track.start === 'number' && track.start <= media.currentTime) active = index;
             }
             const track = tracks[active];
-            nowTitle.textContent = track?.title ?? 'Awaiting a transition marker';
+            nowTitle.textContent = track?.title ?? (tracks.length ? 'Awaiting a transition marker' : '');
             nowArtist.textContent = track?.artist ?? '';
             for (const [index, row] of Array.from(playlist.children).entries()) {
                 if (index === active) row.setAttribute('aria-current', 'true');
@@ -134,9 +144,10 @@
             media.currentTime = Math.min(restore.time, media.duration);
             pending = null;
             syncTracks();
+            const currentRequest = request;
             if (restore.playing) {
                 media.play().catch(() => {
-                    if (audio !== media || !media.paused) return;
+                    if (audio !== media || request !== currentRequest || !media.paused) return;
                     status.textContent = 'Press Play to resume.';
                     status.hidden = false;
                     save();
@@ -160,37 +171,80 @@
         for (const link of links) link.setAttribute('aria-expanded', 'true');
         setExpanded();
         syncTracks();
-        media.src = mixUrl + '&action=audio';
         if (focus) expand.focus({preventScroll: true});
 
-        fetch(mixUrl + '&action=metadata').then(response => {
-            if (!response.ok) throw new Error('Mix unavailable');
-            return response.json();
-        }).then(mix => {
-            if (panel !== widget) return;
-            widget.querySelector('h3').textContent = mix.title;
-            const description = widget.querySelector('.mix-mini-description');
-            description.textContent = mix.description ?? '';
-            description.hidden = !mix.description;
-            if (mix.cover) {
-                const cover = widget.querySelector('.mix-mini-cover');
-                cover.src = mixUrl + '&action=cover';
-                cover.hidden = false;
-            }
-            tracks = mix.tracks;
-            for (const track of tracks) {
-                const row = document.createElement('li');
-                const title = document.createElement('strong');
-                const artist = document.createElement('span');
-                title.textContent = track.title;
-                artist.textContent = track.artist;
-                row.append(title, artist);
-                playlist.append(row);
-            }
+        function loadMix(id, restore) {
+            const currentRequest = ++request;
+            selectedId = id;
+            pending = restore;
+            const mixUrl = endpoint + '?' + new URLSearchParams({id});
+            heading.textContent = select.selectedOptions[0]?.textContent ?? '';
+            heading.hidden = false;
+            cover.hidden = true;
+            cover.removeAttribute('src');
+            description.hidden = true;
+            status.hidden = true;
+            tracks = [];
+            playlist.replaceChildren();
             syncTracks();
+            media.hidden = false;
+            media.src = mixUrl + '&action=audio';
+            save();
+
+            fetch(mixUrl + '&action=metadata').then(response => {
+                if (!response.ok) throw new Error('Mix unavailable');
+                return response.json();
+            }).then(mix => {
+                if (panel !== widget || request !== currentRequest) return;
+                heading.textContent = mix.title;
+                description.textContent = mix.description ?? '';
+                description.hidden = !mix.description;
+                if (mix.cover) {
+                    cover.src = mixUrl + '&action=cover';
+                    cover.hidden = false;
+                }
+                tracks = mix.tracks;
+                for (const track of tracks) {
+                    const row = document.createElement('li');
+                    const title = document.createElement('strong');
+                    const artist = document.createElement('span');
+                    title.textContent = track.title;
+                    artist.textContent = track.artist;
+                    row.append(title, artist);
+                    playlist.append(row);
+                }
+                syncTracks();
+            }).catch(() => {
+                if (panel !== widget || request !== currentRequest) return;
+                status.textContent = 'Track details are unavailable.';
+                status.hidden = false;
+            });
+        }
+
+        select.addEventListener('change', () => {
+            loadMix(select.value, {time: 0, playing: pending?.playing ?? (!media.paused && !media.ended)});
+        });
+
+        fetch(endpoint + '?action=library').then(response => {
+            if (!response.ok) throw new Error('Library unavailable');
+            return response.json();
+        }).then(library => {
+            if (panel !== widget) return;
+            if (!library.length) {
+                status.textContent = 'No mixes are available.';
+                status.hidden = false;
+                return;
+            }
+            for (const mix of library) {
+                select.add(new Option(mix.title, mix.id));
+            }
+            const savedMix = library.some(mix => mix.id === selectedId);
+            select.value = savedMix ? selectedId : library[0].id;
+            picker.hidden = false;
+            loadMix(select.value, savedMix ? pending : {time: 0, playing: false});
         }).catch(() => {
             if (panel !== widget) return;
-            status.textContent = 'Track details are unavailable.';
+            status.textContent = 'The mix library is unavailable.';
             status.hidden = false;
         });
     }

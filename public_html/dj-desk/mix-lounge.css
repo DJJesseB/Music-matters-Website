@@ -57,3 +57,15 @@ input:not([type=checkbox]), textarea {
 }
 .check { display: flex; align-items: center; gap: .5rem; }
 .actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.library-actions { margin-top: 1rem; align-items: center; }
+#public-mix-picker { display: flex; flex-wrap: wrap; align-items: end; gap: .65rem; margin-bottom: 1.2rem; }
+#public-mix-picker label { flex: 1 1 14rem; margin: 0; }
+#public-mix-picker select {
+    min-width: 0;
+    padding: .65rem;
+    border: 1px solid #8b64a4;
+    border-radius: .45rem;
+    background: #130c20;
+    color: inherit;
+    font: inherit;
+}
