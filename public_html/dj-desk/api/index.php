@@ -179,6 +179,12 @@ DJ_GoogleCalendar::route($path, $method, $input);
 require_once __DIR__ . '/RetainerCheckout.php';
 DJ_RetainerCheckout::route($path, $method, $config);
 
+if ($path === 'mixcloud' || $path === 'admin/mixcloud') {
+    define('DJ_MIXCLOUD_ROUTE', true);
+    require __DIR__ . '/Mixcloud.php';
+    exit;
+}
+
 // Private Social Media drafts, stored in the Desk database and never auto-published.
 if (strpos($path, 'admin/social-posts') === 0) {
     require_db();

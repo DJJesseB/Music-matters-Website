@@ -1,0 +1,27 @@
+name: Mix Lounge checks
+on:
+  push:
+    branches: ['feature/mixcloud-*']
+    paths:
+      - 'public_html/dj-desk/api/Mixcloud.php'
+      - 'public_html/dj-desk/mixcloud-ui.js'
+      - 'public_html/mix-lounge/**'
+      - 'tests/mixcloud-library.php'
+      - '.github/workflows/mixcloud-checks.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          php -l public_html/dj-desk/api/index.php
+          php -l public_html/dj-desk/api/Mixcloud.php
+          php tests/mixcloud-library.php
+          node --input-type=module --check < public_html/dj-desk/app.js
+          node --input-type=module --check < public_html/dj-desk/mixcloud-ui.js
+          node --input-type=module --check < public_html/mix-lounge/lounge.js
