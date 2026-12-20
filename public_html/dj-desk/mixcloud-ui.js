@@ -11,7 +11,7 @@ export async function mixcloudDesk({app, api, head}) {
     const data = await api(endpoint);
     if (location.hash !== '#mix-lounge') return;
     app.innerHTML = head('MUSIC', 'Mix Lounge',
-        'The first visible mix is featured on your homepage. Changes apply to your website only.',
+        'Visible mixes appear in this order on the Mix Lounge page. Changes here leave your Mixcloud uploads untouched.',
         '<a class="secondary" href="/mix-lounge/" target="_blank" rel="noopener">View lounge ↗</a>') +
         `<form id="mix-library">
           <div class="actions"><button type="button" data-add>+ Add mix</button>
@@ -29,12 +29,10 @@ export async function mixcloudDesk({app, api, head}) {
     window.addEventListener('hashchange', () => window.removeEventListener('beforeunload', warn), {once:true});
     function refresh(changed = true) {
         if (changed) { pending = true; status.textContent = 'Unsaved changes'; }
-        let featured = false;
         Array.from(list.children).forEach((row, i) => {
             const visible = row.querySelector('[name=visible]').checked;
             row.querySelector('legend').textContent = (i+1) + ' · ' +
-                (visible ? (featured ? 'In lounge' : 'Homepage feature') : 'Hidden');
-            featured ||= visible;
+                (visible ? 'In lounge' : 'Hidden');
             row.querySelector('[data-up]').disabled = i === 0;
             row.querySelector('[data-down]').disabled = !row.nextElementSibling;
         });
@@ -47,11 +45,10 @@ export async function mixcloudDesk({app, api, head}) {
             <label>Mix title<input name="title" maxlength="100" required placeholder="Dance Mix 02"></label>
             <label>Style<input name="style" maxlength="60" placeholder="Live EDM &amp; Dance"></label>
             <label>Public Mixcloud show link<input name="link" type="url" required placeholder="https://www.mixcloud.com/dj-jesseb/…"></label>
-            <label><input type="checkbox" style="width:auto" name="visible"> Show on website</label>
+            <label><input type="checkbox" style="width:auto" name="visible"> Show in Mix Lounge</label>
             <div class="actions" style="display:flex;flex-wrap:wrap;gap:8px">
             <button type="button" class="secondary" data-up>Move up</button>
             <button type="button" class="secondary" data-down>Move down</button>
-            <button type="button" class="secondary" data-feature>Feature on homepage</button>
             <button type="button" class="secondary" data-remove>Remove</button></div>`;
         const field = name => row.querySelector('[name='+name+']');
         if (show) {
@@ -62,10 +59,6 @@ export async function mixcloudDesk({app, api, head}) {
         }
         row.querySelector('[data-up]').onclick = () => { row.previousElementSibling?.before(row); refresh(); };
         row.querySelector('[data-down]').onclick = () => { row.nextElementSibling?.after(row); refresh(); };
-        row.querySelector('[data-feature]').onclick = () => {
-            field('visible').checked = true;
-            list.prepend(row); refresh(); field('title').focus();
-        };
         row.querySelector('[data-remove]').onclick = () => {
             if (confirm('Remove this listing from the website when you save? The Mixcloud upload stays online.')) {
                 row.remove(); refresh();
@@ -95,7 +88,7 @@ export async function mixcloudDesk({app, api, head}) {
             const result = await api(endpoint, 'POST', {revision:data.revision, shows});
             data.revision = result.revision;
             pending = false;
-            status.textContent = 'Saved. ' + shows.filter(s=>s.visible).length + ' visible on your website.';
+            status.textContent = 'Saved. ' + shows.filter(s=>s.visible).length + ' visible in the Mix Lounge.';
         } catch (error) { status.textContent = error.message; }
         finally { form.inert = false; }
     };
