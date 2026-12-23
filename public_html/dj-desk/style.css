@@ -615,3 +615,23 @@ dialog .send-confirmation > input[type="checkbox"] {
 /* Consistent icon-column alignment in DJ Desk sidebar navigation */
 aside nav a { display: flex; align-items: center; gap: 10px; }
 aside nav a .nav-icon { width: 1.25em; flex: 0 0 1.25em; text-align: center; line-height: 1; }
+
+/* Match the public Client Area button in the Mix Lounge header. */
+.heading > .button.view-lounge {
+  display:inline-flex; align-items:center; justify-content:center;
+  flex:none; width:170px; max-width:100%; min-height:48px; padding:13px 16px;
+  background:var(--purple); border:1px solid #b58aff; border-radius:6px;
+  color:#fff; font-size:14px; font-weight:750; white-space:nowrap;
+  transition:background .2s,transform .2s,box-shadow .2s;
+}
+.heading > .button.view-lounge:hover {
+  background:#a66dff; border-color:#cba8ff; transform:translateY(-2px);
+  box-shadow:0 7px 18px #914dff44;
+}
+.heading > .view-lounge:focus-visible { outline:3px solid var(--lime); outline-offset:4px; }
+@media (max-width:1100px) {
+  .heading > .button.view-lounge { width:148px; min-height:46px; padding:12px; font-size:12px; }
+}
+@media (max-width:700px) {
+  .heading:has(> .view-lounge) { flex-direction:column; }
+}

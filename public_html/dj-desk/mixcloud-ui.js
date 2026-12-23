@@ -12,7 +12,7 @@ export async function mixcloudDesk({app, api, head}) {
     if (location.hash !== '#mix-lounge') return;
     app.innerHTML = head('MUSIC', 'Mix Lounge',
         'Visible mixes appear in this order on the Mix Lounge page. Changes here leave your Mixcloud uploads untouched.',
-        '<a class="secondary" href="/mix-lounge/" target="_blank" rel="noopener">View lounge ↗</a>') +
+        '<a class="button view-lounge" href="/mix-lounge/" target="_blank" rel="noopener">View Lounge ↗</a>') +
         `<form id="mix-library">
           <div class="actions"><button type="button" data-add>+ Add mix</button>
           <button type="submit">Save changes</button></div>
