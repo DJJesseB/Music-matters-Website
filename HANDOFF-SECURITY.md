@@ -55,9 +55,9 @@ This report summarizes the security audit, code hardening, stability fixes, UI s
 
 ## 3. Content & Compliance Recommendations (Action Needed Before Production)
 
-### Mix Lounge — Removed
+### Self-hosted Mix Lounge removed
 - **Decision:** Removed completely from `staging-hardening` due to copyright/DMCA licensing risk of self-hosting commercial DJ mixes (and deleted all 6 Mix Lounge files, nav links, mini-player script tags, CSP entry, and CSS rules).
-- **Future option:** If demo mixes are desired later, host them on **Mixcloud** (which holds DJ-mix licensing deals) and embed the Mixcloud player instead of self-hosting MP3 files.
+- The new `/mix-lounge/` page embeds Mixcloud players. DJ Desk stores listing metadata only. No local audio uploads or streams are used.
 - **Server cleanup:** Because FTPS deploys do not delete remote files, remove the old Mix Lounge files and any `staging-mix-lounge-private/` folder from the server over FTP (see Section 1).
 
 ### Intentionally Left Unchanged
@@ -135,4 +135,4 @@ If the admin password is ever lost (since `emergency_password` and `emergency-re
 - [ ] `/dj-desk/api/emergency-reset.php` returns **404** (deleted over FTP).
 - [ ] `/dj-desk/api/php_errorlog` returns **404** (deleted over FTP).
 - [ ] `/dj-desk/config.php` cannot be read in a browser (returns 403/blank).
-- [ ] **Mix Lounge removed:** `/dj-desk/mix-lounge.php` and `/mix-lounge-mini.js` return **404** on both Staging and Production, and no `Mix Lounge` link appears in the site header or DJ Desk sidebar.
+- [ ] **Self-hosted player removed:** `/dj-desk/mix-lounge.php` and `/mix-lounge-mini.js` return **404** on both Staging and Production, and the homepage has only a navigation link to `/mix-lounge/`. Verify that only admins can edit listings in DJ Desk.
