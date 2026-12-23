@@ -939,6 +939,16 @@ if ($path === 'options' && $method === 'GET') {
     ]);
 }
 
+if ($method === 'GET' && $path === 'manuals/user') {
+    require_auth();
+    json_response(require __DIR__ . '/UserManual.php');
+}
+
+if ($method === 'GET' && $path === 'manuals/admin') {
+    require_admin();
+    json_response(require __DIR__ . '/AdminManual.php');
+}
+
 if ($path === 'auth/me' && $method === 'GET') {
     if (!$dbConnected) {
         json_response([

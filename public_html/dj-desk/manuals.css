@@ -1,0 +1,18 @@
+aside nav .manual-trigger {min-height:44px; margin:3px 0; text-align:left; font-size:14px}
+#deskManual {box-sizing:border-box; width:min(46rem,95vw); max-height:88vh; max-height:88dvh; margin:auto; padding:0; border:1px solid #52634c; border-radius:18px; background:#141a15; color:#f6faf4; overscroll-behavior:contain; overflow:auto}
+#deskManual::backdrop {background:rgb(0 0 0 / .72)}
+#deskManual .manual-bar {position:sticky; top:0; background:#1c251d; padding:16px 20px; border-bottom:1px solid #42513f; z-index:1}
+#deskManual .manual-top {display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:10px}
+#deskManual h2 {font-size:1.35rem; margin:0}
+#deskManual input {width:100%; font-size:1rem; margin:5px 0}
+#deskManual [role=status] {font-size:.9rem; color:#ccd8c8; margin-top:6px}
+#deskManual .manual-sections {padding:0 20px 12px; overflow-wrap:anywhere}
+#deskManual details {border-bottom:1px solid #374437; scroll-margin-top:210px}
+#deskManual summary {display:list-item; color:#bbff61; cursor:pointer; padding:16px 0; font-weight:700; line-height:1.45}
+#deskManual ol {padding-left:1.5em; margin:0 0 16px; line-height:1.6}
+#deskManual li {margin-bottom:.7em}
+#deskManual li::marker {color:#c4acff; font-weight:700}
+#deskManual a {color:#d2baff; display:inline-block; padding:10px 14px 16px 0; text-decoration:underline}
+#deskManual :focus-visible, aside nav .manual-trigger:focus-visible {outline:3px solid #c2ff70; outline-offset:2px}
+#deskManual [hidden] {display:none}
+@media(max-height:550px){#deskManual .manual-bar {position:static}}
